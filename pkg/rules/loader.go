@@ -257,6 +257,7 @@ func compileCond(cd condDTO) (Condition, error) {
 			return c, fmt.Errorf("regex %q: %w", cd.Regex, err)
 		}
 		c.regex = re
+		c.pre = compilePrefilter(cd.Regex)
 	}
 	for _, sub := range cd.Any {
 		cc, err := compileCond(sub)

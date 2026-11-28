@@ -820,6 +820,7 @@ Every rule entry ships with:
 - **Measure with the compiled rule**, not a grep probe — they disagree. Survey binary files with `grep -a`, and sweep script extensions when a rule targets `scripts`.
 - **A leading class must not match `\n`** (use `(?m)^` and `[ \t…]`), and **a gap must not cross a newline when the rule has a `suppress` list** — both move `StartLine` and the line `suppress` sees.
 - **Prefer narrowing the match tree to adding `suppress`** — see §8.0.
+- **Give every regex leaf a required literal.** The engine derives, from each regex, a set of literals one of which every match must contain (`pkg/rules/prefilter.go`), and skips the regex when none of them occurs in the target. That is what keeps a megabyte of padding from costing ~0.6 s per rule (issue #429). A leaf built only from classes, anchors and optional parts (`(?m)^[ \t]{80,}\S`) has no literal and runs over the whole text; so does an alternation of more than 24 literals. The derivation is sound by construction — it can skip work, never a finding — and `TestPrefilterPreservesFindings` checks every built-in rule with it on and off.
 
 **Precision budget:** track each rule's FP rate against the benign corpus; a rule over the ceiling (default 2% of benign skills) is demoted to `info`/`warn` until tuned.
 
