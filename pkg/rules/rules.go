@@ -35,6 +35,7 @@ type Condition struct {
 
 	// Leaf primitives.
 	regex           *regexp.Regexp
+	pre             *prefilter // regex only: literals one of which every match contains; nil = none known
 	substring       string
 	unicodeCategory []string
 	bidiControl     bool
@@ -110,7 +111,16 @@ type match struct {
 // (File is left blank for the caller to fill). Confidence modifiers, the
 // suppress list, and the emit threshold are all applied here.
 func (r *Rule) Evaluate(target, text string) []model.Finding {
-	matches := r.eval(r.Match, text)
+	return r.EvaluateText(target, NewText(text))
+}
+
+// EvaluateText is Evaluate over a shared Text. A caller running many rules over
+// one target should build the Text once and pass it to each, so the work the
+// literal prefilter derives from the text (its case-folded copy) is done once
+// per target rather than once per rule.
+func (r *Rule) EvaluateText(target string, tx *Text) []model.Finding {
+	text := tx.s
+	matches := r.eval(r.Match, tx)
 	var out []model.Finding
 	// Fence offsets are a property of the text, not of any one match, so they
 	// are computed once here rather than re-derived per candidate. Only prose
@@ -217,14 +227,14 @@ func (r *Rule) suppressed(line string) bool {
 }
 
 // eval walks the match tree.
-func (r *Rule) eval(c Condition, text string) []match {
+func (r *Rule) eval(c Condition, tx *Text) []match {
 	if c.isLeaf() {
-		return r.evalLeaf(c, text)
+		return r.evalLeaf(c, tx)
 	}
 	if len(c.Any) > 0 {
 		var all []match
 		for _, sub := range c.Any {
-			all = append(all, r.eval(sub, text)...)
+			all = append(all, r.eval(sub, tx)...)
 		}
 		return all
 	}
@@ -238,7 +248,7 @@ func (r *Rule) eval(c Condition, text string) []match {
 		// suppress and per-line dedup decide each one, as they do for leaves.
 		var first []match
 		for i, sub := range c.All {
-			ms := r.eval(sub, text)
+			ms := r.eval(sub, tx)
 			if len(ms) == 0 {
 				return nil // one branch missing ⇒ whole AND fails
 			}
@@ -250,7 +260,7 @@ func (r *Rule) eval(c Condition, text string) []match {
 	}
 	if len(c.Not) > 0 {
 		for _, sub := range c.Not {
-			if len(r.eval(sub, text)) > 0 {
+			if len(r.eval(sub, tx)) > 0 {
 				return nil // negated branch present ⇒ fail
 			}
 		}
@@ -259,7 +269,8 @@ func (r *Rule) eval(c Condition, text string) []match {
 	return nil
 }
 
-func (r *Rule) evalLeaf(c Condition, text string) []match {
+func (r *Rule) evalLeaf(c Condition, tx *Text) []match {
+	text := tx.s
 	conf := r.Confidence
 	if c.confidence != nil {
 		conf = *c.confidence
@@ -269,6 +280,9 @@ func (r *Rule) evalLeaf(c Condition, text string) []match {
 	}
 	switch {
 	case c.regex != nil:
+		if prefilterOn && c.pre != nil && !c.pre.mayMatch(tx) {
+			return nil // no required literal present: the regex cannot match
+		}
 		var ms []match
 		lt := newLineTracker(text)
 		for _, loc := range c.regex.FindAllStringIndex(text, -1) {

@@ -101,7 +101,7 @@ func (c *ContextRule) Spans(target, text string) (lines map[int]bool, wholeFile 
 	if c.pathOnly {
 		return nil, true
 	}
-	ms := c.matcher.eval(c.matcher.Match, text)
+	ms := c.matcher.eval(c.matcher.Match, NewText(text))
 	if len(ms) == 0 {
 		return nil, false
 	}

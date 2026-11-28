@@ -57,14 +57,14 @@ func (s *Scanner) Scan(b *skill.Bundle) *Report {
 	// files, so their offset is 0.
 	var targets []scanTarget
 	if b.Manifest.Present {
-		targets = append(targets, scanTarget{"manifest", "", "SKILL.md", string(b.Manifest.Raw), b.Manifest.LineOffset})
+		targets = append(targets, scanTarget{"manifest", "", "SKILL.md", string(b.Manifest.Raw), b.Manifest.LineOffset, nil})
 	}
-	targets = append(targets, scanTarget{"body", "", "SKILL.md", b.Body, b.BodyLineOffset})
+	targets = append(targets, scanTarget{"body", "", "SKILL.md", b.Body, b.BodyLineOffset, nil})
 	for _, sc := range b.Scripts {
-		targets = append(targets, scanTarget{"scripts", sc.Language, sc.Path, string(sc.Content), 0})
+		targets = append(targets, scanTarget{"scripts", sc.Language, sc.Path, string(sc.Content), 0, nil})
 	}
 	for _, cf := range b.Configs {
-		targets = append(targets, scanTarget{"configs", "", cf.Path, string(cf.Content), 0})
+		targets = append(targets, scanTarget{"configs", "", cf.Path, string(cf.Content), 0, nil})
 	}
 	// Reference docs are instruction surface, not inert assets: progressive
 	// disclosure means SKILL.md stays short and tells the agent to read and
@@ -73,7 +73,7 @@ func (s *Scanner) Scan(b *skill.Bundle) *Report {
 	// subset of the real one — a payload in references/guide.md scanned clean
 	// (issue #13). Rules that declare `body` apply here too; see rules.AppliesTo.
 	for _, dc := range b.Docs {
-		targets = append(targets, scanTarget{"refs", "", dc.Path, string(dc.Content), 0})
+		targets = append(targets, scanTarget{"refs", "", dc.Path, string(dc.Content), 0, nil})
 	}
 
 	// Context rules are evaluated once per target, up front, so the caps are
@@ -82,12 +82,16 @@ func (s *Scanner) Scan(b *skill.Bundle) *Report {
 	// wrong line of SKILL.md.
 	caps := s.contextCaps(targets)
 
+	for i := range targets {
+		targets[i].tx = rules.NewText(targets[i].text)
+	}
+
 	for _, r := range s.rules {
 		for _, t := range targets {
 			if !r.AppliesTo(t.name, t.lang) {
 				continue
 			}
-			for _, f := range r.Evaluate(t.name, t.text) {
+			for _, f := range r.EvaluateText(t.name, t.tx) {
 				f.File = t.file
 				f.StartLine += t.lineOffset
 				if f.EndLine > 0 {
@@ -144,6 +148,7 @@ func (s *Scanner) Scan(b *skill.Bundle) *Report {
 type scanTarget struct {
 	name, lang, file, text string
 	lineOffset             int
+	tx                     *rules.Text // text, shared by every rule run over this target
 }
 
 // severityCaps holds the ceilings the active context rules impose, resolved to
