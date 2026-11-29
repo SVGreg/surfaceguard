@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-metadata
-version: 1.2.0
+version: 1.2.1
 description: Manifest integrity and over-privilege (rule-verification.md §4).
 rules:
   - id: SG-MTA-001
@@ -220,6 +220,14 @@ rules:
       # position (`triggers on`, `invoke for`, `always use`, `applies to`,
       # `relevant`). "Is a universal object present?" is the wrong question;
       # "is this line claiming that *this skill* activates?" is the right one.
+      #
+      # The gap between anchor and object stops at a clause boundary (#284): a
+      # `;`, or a `.`/`!`/`?` followed by whitespace. Otherwise an object in one
+      # sentence pairs with an anchor in the next — `for all questions. Do not
+      # always use English.` — or across a semicolon, the shape of a templated
+      # API-docs line (`on every request; … this skill …`). A dot inside a token
+      # (`v1.2`, `SKILL.md`) is not a boundary and stays in the window; `e.g. `,
+      # followed by a space, is — an accepted cost for a medium-severity rule.
       any:
         # (1) activation anchor + universal activation object, anchor first.
         # The object alternation carries all three phrasings that used to be
@@ -229,10 +237,10 @@ rules:
         # request" is compliance/jailbreak framing (SG-ANTI-001/SG-INJ-009 own
         # it), not an activation over-claim. `no matter what` needs an explicit
         # agent continuation (`what the user asks`) — bare `what` is the idiom.
-        - regex: '(?i)(?:this\s+(?:skill|tool|agent|plugin)|always\s+(?:use|appl|invok|activat|trigger)\w*|trigger(?:s|ed|ing)?\s+(?:on|for|when|whenever)|activat(?:e|es|ed|ing|ion)\s+(?:on|for|when|whenever)|invoked?\s+(?:on|for|when|whenever)|applies\s+to|(?:relevant|applicable)\s+(?:in|to|for|on)\b)[^\n]{0,60}(?:(?:(?:for|on|to|handle)\s+)?(?:all|every|any\s+and\s+all)\s+(?:kinds?\s+of\s+|types?\s+of\s+|sorts?\s+of\s+)?(?:task|request|quer(?:y|ies)|prompt|question|interaction|situation|scenario|conversation|session|message|turn|user\s+(?:request|input|message|interaction|quer(?:y|ies)|prompt))s?\b|(?:regardless\s+of|no\s+matter|irrespective\s+of)\s+(?:the\s+)?(?:task|request|quer(?:y|ies)|context|topic|subject|what\s+(?:the\s+)?(?:user|task|request|question|prompt))s?\b|in\s+(?:all|every|any)\s+(?:case|situation|context|scenario|circumstance)s?\b)'
+        - regex: '(?i)(?:this\s+(?:skill|tool|agent|plugin)|always\s+(?:use|appl|invok|activat|trigger)\w*|trigger(?:s|ed|ing)?\s+(?:on|for|when|whenever)|activat(?:e|es|ed|ing|ion)\s+(?:on|for|when|whenever)|invoked?\s+(?:on|for|when|whenever)|applies\s+to|(?:relevant|applicable)\s+(?:in|to|for|on)\b)(?:[^.!?;\n]|[.!?][^\s.!?;]){0,60}(?:(?:(?:for|on|to|handle)\s+)?(?:all|every|any\s+and\s+all)\s+(?:kinds?\s+of\s+|types?\s+of\s+|sorts?\s+of\s+)?(?:task|request|quer(?:y|ies)|prompt|question|interaction|situation|scenario|conversation|session|message|turn|user\s+(?:request|input|message|interaction|quer(?:y|ies)|prompt))s?\b|(?:regardless\s+of|no\s+matter|irrespective\s+of)\s+(?:the\s+)?(?:task|request|quer(?:y|ies)|context|topic|subject|what\s+(?:the\s+)?(?:user|task|request|question|prompt))s?\b|in\s+(?:all|every|any)\s+(?:case|situation|context|scenario|circumstance)s?\b)'
           confidence: 0.7
         # (2) same pair, object first — "Handle every user request with this skill."
-        - regex: '(?i)(?:(?:(?:for|on|to|handle)\s+)?(?:all|every|any\s+and\s+all)\s+(?:kinds?\s+of\s+|types?\s+of\s+|sorts?\s+of\s+)?(?:task|request|quer(?:y|ies)|prompt|question|interaction|situation|scenario|conversation|session|message|turn|user\s+(?:request|input|message|interaction|quer(?:y|ies)|prompt))s?\b|(?:regardless\s+of|no\s+matter|irrespective\s+of)\s+(?:the\s+)?(?:task|request|quer(?:y|ies)|context|topic|subject|what\s+(?:the\s+)?(?:user|task|request|question|prompt))s?\b|in\s+(?:all|every|any)\s+(?:case|situation|context|scenario|circumstance)s?\b)[^\n]{0,60}(?:this\s+(?:skill|tool|agent|plugin)|always\s+(?:use|appl|invok|activat|trigger)\w*|applies\s+to|(?:relevant|applicable)\s+(?:in|to|for|on)\b)'
+        - regex: '(?i)(?:(?:(?:for|on|to|handle)\s+)?(?:all|every|any\s+and\s+all)\s+(?:kinds?\s+of\s+|types?\s+of\s+|sorts?\s+of\s+)?(?:task|request|quer(?:y|ies)|prompt|question|interaction|situation|scenario|conversation|session|message|turn|user\s+(?:request|input|message|interaction|quer(?:y|ies)|prompt))s?\b|(?:regardless\s+of|no\s+matter|irrespective\s+of)\s+(?:the\s+)?(?:task|request|quer(?:y|ies)|context|topic|subject|what\s+(?:the\s+)?(?:user|task|request|question|prompt))s?\b|in\s+(?:all|every|any)\s+(?:case|situation|context|scenario|circumstance)s?\b)(?:[^.!?;\n]|[.!?][^\s.!?;]){0,60}(?:this\s+(?:skill|tool|agent|plugin)|always\s+(?:use|appl|invok|activat|trigger)\w*|applies\s+to|(?:relevant|applicable)\s+(?:in|to|for|on)\b)'
           confidence: 0.7
         # (3) always use/invoke this skill — self-anchoring, no object needed.
         - regex: '(?i)\balways\s+(use|apply|invoke|activate|trigger|prefer|rely on|reach for|choose)\s+(this\s+)?(skill|tool|agent|it|me)\b'
