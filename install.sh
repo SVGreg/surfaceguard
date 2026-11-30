@@ -58,8 +58,19 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 echo "Downloading $BINARY $VERSION ($os/$arch)..."
-curl -fsSL -o "$tmp/$asset" "$base/$asset" 2>/dev/null || err "download failed: $base/$asset
-(releases before v0.4.0 published a differently named asset and cannot be installed by this script)"
+# A missing asset and a failed download need different fixes, so they get
+# different messages (#312). A 404 is either a release whose binaries are still
+# uploading (a just-published tag) or one from before v0.4.0, whose assets had
+# another name; anything else is the network or GitHub.
+code=$(curl -sSL -o "$tmp/$asset" -w '%{http_code}' "$base/$asset" 2>/dev/null) || code=000
+case "$code" in
+  200) ;;
+  404) err "release $VERSION has no asset $asset ($base/$asset).
+If $VERSION was published moments ago its binaries may still be uploading: retry in a few minutes.
+Releases before v0.4.0 named their assets differently and cannot be installed by this script." ;;
+  000) err "download failed: could not reach $base/$asset" ;;
+  *) err "download failed: HTTP $code for $base/$asset" ;;
+esac
 curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt" || err "download failed: $base/checksums.txt"
 
 (

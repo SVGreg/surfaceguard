@@ -10,6 +10,16 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # The "install latest" jobs need the newest release's binaries to exist. A
+  # release commit on main starts `release` (which uploads them) and this
+  # workflow at the same moment, so on push the latest jobs raced the upload
+  # and failed on every release (#312). They run here instead, after `release`
+  # finishes. `release: published` would not work: release-please creates the
+  # release with the default GITHUB_TOKEN, whose events start no workflows.
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -17,6 +27,8 @@ permissions:
 jobs:
   gate:
     name: gate + SARIF artifact
+    # The checkout-built jobs already ran on the push that started `release`.
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -155,6 +167,9 @@ jobs:
   # longer matches — none of which the preinstalled jobs above can see.
   released-binary:
     name: install ${{ matrix.version }} on ${{ matrix.os }}
+    # After `release`, only if it succeeded: a failed release has no assets
+    # to install, and that failure is already red in its own workflow.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -167,8 +182,13 @@ jobs:
         # The pinned tag must be >= v0.4.0: that is the first release whose
         # assets carry the current binary name, and install.sh no longer carries
         # a fallback for anything older.
+        #
+        # Which versions run depends on the trigger (#312): a push to main may be
+        # a release commit whose assets are still uploading, so it runs only the
+        # pinned tag; the run that follows `release` runs only `latest`; pull
+        # requests and manual runs, where nothing is mid-upload, run both.
         os: [ubuntu-latest, macos-latest]
-        version: [v0.4.1, latest]
+        version: ${{ fromJSON(github.event_name == 'push' && '["v0.4.1"]' || github.event_name == 'workflow_run' && '["latest"]' || '["v0.4.1","latest"]') }}
     steps:
       - uses: actions/checkout@v4
 
