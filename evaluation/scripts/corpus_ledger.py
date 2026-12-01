@@ -139,6 +139,34 @@ def decide(key, entry, packs, repo_head=None, ttl_days=TTL_DAYS, source=None):
     return False, f"unchanged, seen {age}d ago"
 
 
+def bundle_identity(commit, skill_path):
+    """What makes two listed bundles the same bundle: one commit, one path in it.
+
+    A registry keys a skill on its listed repo path, and a renamed repo stays
+    listed under both names while GitHub redirects the old one — so the 2026-09-17
+    skillssh sweep fetched `shadcn-ui/ui` and `shadcn/ui` as two bundles, and 28%
+    of its findings were one skill counted twice (issue #315). The path strings
+    differ; the commit does not. The commit alone is not enough either: every
+    skill in a multi-skill repo shares it. Returns None when either half is
+    unknown, so an unidentified bundle is never collapsed into another.
+    """
+    if not commit or commit == "unknown" or not skill_path:
+        return None
+    return commit, skill_path.strip("/")
+
+
+def identities(skills, source):
+    """{bundle_identity: ledger key} for one source's entries."""
+    out = {}
+    for k, e in skills.items():
+        if e.get("source") != source:
+            continue
+        ident = bundle_identity(e.get("repo_commit"), e.get("skill_path"))
+        if ident and ident not in out:
+            out[ident] = k
+    return out
+
+
 def repo_head(repo, timeout=25):
     """Current HEAD sha of a GitHub repo — one round trip, no clone."""
     try:
@@ -194,6 +222,7 @@ def cmd_record(a):
             "source": a.source,
             "repo": m.get("source") or (prior or {}).get("repo"),
             "repo_commit": m.get("commit") or (prior or {}).get("repo_commit"),
+            "skill_path": m.get("skill_path") or (prior or {}).get("skill_path"),
             "content_hash": h or (prior or {}).get("content_hash"),
             "last_fetched": today(),
             "packs": packs or (prior or {}).get("packs") or {},
