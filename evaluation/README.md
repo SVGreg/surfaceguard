@@ -93,6 +93,13 @@ commits, or the TTL lapsed — so successive sweeps walk down the ranking, and a
 bundle that *is* refetched gets its `content_hash` compared against the last one,
 which is how drift surfaces.
 
+A bundle's identity is its **source commit plus its path in the repo**, not the
+listed repo name. A renamed GitHub repo stays listed under its old name too, and the
+redirect makes both names clone the same bytes, so `fetch_skillssh.py` (and
+`fetch_skillsmp.py` on ledger sweeps, the only time it learns the commit) skips the
+second copy as a duplicate and says so in its `[done]` line. The ledger records each
+bundle's `skill_path` so a rename is caught across sweeps as well as within one.
+
 `skillssh/_manifest.json` records a `fetched_at` per bundle and every manifest pins a
 source commit, so any set can be re-fetched and compared rather than trusted
 indefinitely. Treat a corpus older than a few weeks as a regression baseline, not as

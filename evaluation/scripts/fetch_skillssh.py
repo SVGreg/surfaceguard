@@ -18,6 +18,9 @@ Pipeline:
      (there is no list-all endpoint; a seed sweep is how you approximate one)
   2. dedup by id, sort by installs desc, keep WANT
   3. shallow-clone each distinct source repo once, copy out the skill directory
+  4. drop a bundle whose (commit, path) another listed repo already supplied:
+     a renamed repo stays listed under its old name, GitHub redirects it, and
+     the same bytes would otherwise be fetched and counted twice (issue #315)
 
 Safety (this fetches third-party content that may be hostile):
   - nothing is ever executed: clone runs with hooks disabled, no submodules,
@@ -220,9 +223,14 @@ def main():
               f"{MAX_PER_REPO}/repo cap, across {len(by_repo)} repos", flush=True)
 
     led = packs = None
+    # bundle_identity -> the slug that supplied it, this run first, then the
+    # ledger's memory of earlier runs (a renamed repo's first name may have been
+    # skipped as unchanged, so this run never cloned it).
+    taken, known, dupes = {}, {}, 0
     if LEDGER_SOURCE:
         led = corpus_ledger.load()["skills"]
         packs = corpus_ledger.pack_versions()
+        known = corpus_ledger.identities(led, LEDGER_SOURCE)
         print(f"[*] ledger: {len(led)} skills known, "
               f"{sum(1 for k in led if k.startswith(LEDGER_SOURCE + '/'))} from this source",
               flush=True)
@@ -285,17 +293,26 @@ def main():
                 if not bundle:
                     print(f"    - {sid:<50} SKIP (no SKILL.md)")
                     continue
+                skill_path = os.path.relpath(bundle, repo_dir)
+                ident = corpus_ledger.bundle_identity(sha, skill_path)
+                twin = (taken.get(ident) or known.get(ident)) if ident else None
+                if twin and twin.rsplit("/", 1)[-1] != slug:
+                    dupes += 1
+                    print(f"    - {sid:<50} SKIP (same commit and path as {twin}: renamed repo)")
+                    continue
                 dest = os.path.join(OUT_DIR, slug)
                 if not copy_bundle(bundle, dest):
                     print(f"    - {sid:<50} SKIP (over caps / no SKILL.md)")
                     continue
                 ok += 1
+                if ident:
+                    taken[ident] = slug
                 manifest.append({
                     "slug": slug,
                     "dir": f"{OUT_NAME}/{slug}",
                     "source": repo,
                     "skill_id": skill_id,
-                    "skill_path": os.path.relpath(bundle, repo_dir),
+                    "skill_path": skill_path,
                     "commit": sha,
                     "installs": installs,
                     "registry": "skills.sh",
@@ -310,6 +327,7 @@ def main():
     with open(os.path.join(OUT_DIR, "_manifest.json"), "w") as f:
         json.dump(manifest, f, indent=2)
     tail = f", {skipped} skipped as already-seen-and-unchanged" if LEDGER_SOURCE else ""
+    tail += f", {dupes} skipped as duplicates of another listed repo" if dupes else ""
     print(f"\n[done] {ok} bundles saved{tail} -> {OUT_DIR}")
     if LEDGER_SOURCE:
         print("[*] record the results afterwards: "

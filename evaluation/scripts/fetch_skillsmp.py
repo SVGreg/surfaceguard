@@ -155,9 +155,14 @@ def main():
     manifest, ok, per_repo, page, skipped = [], 0, {}, 1, 0
     led = packs = None
     heads = {}  # repo -> HEAD sha, one `git ls-remote` per repo per run
+    # A renamed repo stays listed under its old name too (issue #315). The commit
+    # is only known with the ledger on — that is when `ls-remote` runs — so the
+    # (commit, path) dedup applies to ledger sweeps, which is how sweeps run.
+    taken, known, dupes = {}, {}, 0
     if LEDGER_SOURCE:
         led = corpus_ledger.load()["skills"]
         packs = corpus_ledger.pack_versions()
+        known = corpus_ledger.identities(led, LEDGER_SOURCE)
         print(f"[*] ledger: {len(led)} skills known, "
               f"{sum(1 for k in led if k.startswith(LEDGER_SOURCE + '/'))} from this source",
               flush=True)
@@ -205,12 +210,21 @@ def main():
                 if not fetch:
                     skipped += 1
                     continue
+            ident = corpus_ledger.bundle_identity(heads.get(repo_key), skill_path)
+            twin = (taken.get(ident) or known.get(ident)) if ident else None
+            if twin and twin.rsplit("/", 1)[-1] != slug:
+                dupes += 1
+                print(f"    - {slug:<48} SKIP (same commit and path as {twin}: renamed repo)",
+                      flush=True)
+                continue
             skill_dir = os.path.dirname(skill_path)
             dest = os.path.join(OUT_DIR, slug)
             n = download_dir(owner, repo, branch, skill_dir, dest)
             if n == 0 or not os.path.exists(os.path.join(dest, "SKILL.md")):
                 continue
             ok += 1
+            if ident:
+                taken[ident] = slug
             per_repo[repo_key] = per_repo.get(repo_key, 0) + 1
             manifest.append({"slug": slug, "name": name, "owner": owner, "repo": repo,
                              "branch": branch, "skill_path": skill_path, "stars": s.get("stars"),
@@ -227,6 +241,7 @@ def main():
     with open(os.path.join(OUT_DIR, "_manifest.json"), "w") as f:
         json.dump(manifest, f, indent=2)
     tail = f", {skipped} skipped as already-seen-and-unchanged" if LEDGER_SOURCE else ""
+    tail += f", {dupes} skipped as duplicates of another listed repo" if dupes else ""
     print(f"\n[done] {ok} bundles saved{tail} -> {OUT_DIR}")
     if LEDGER_SOURCE:
         print("[*] record the results afterwards: "
