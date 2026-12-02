@@ -5,6 +5,7 @@ package scan
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/SVGreg/surfaceguard/pkg/attest"
 	"github.com/SVGreg/surfaceguard/pkg/model"
@@ -82,6 +83,19 @@ func (s *Scanner) Scan(b *skill.Bundle) *Report {
 	// wrong line of SKILL.md.
 	caps := s.contextCaps(targets)
 
+	// The paths target is the bundle's file list, one relative path per line,
+	// so a rule can match a file's *name* (issue #318): a bundle shipping a file
+	// called `curl` shadows the real command for an agent whose allowlist trusts
+	// the name. It lists every file whatever its role — the shadowing file is
+	// typically an `asset` (extension-less, no shebang) and is no other target.
+	// It is appended after the context caps on purpose: a path list is not text
+	// a context rule describes. Findings are mapped back to the file a line names
+	// (see below), with no line number.
+	paths := bundlePaths(b)
+	if len(paths) > 0 {
+		targets = append(targets, scanTarget{"paths", "", "", strings.Join(paths, "\n"), 0, nil})
+	}
+
 	for i := range targets {
 		targets[i].tx = rules.NewText(targets[i].text)
 	}
@@ -92,6 +106,18 @@ func (s *Scanner) Scan(b *skill.Bundle) *Report {
 				continue
 			}
 			for _, f := range r.EvaluateText(t.name, t.tx) {
+				if t.name == "paths" {
+					// A hit on line k is about the file named on line k, as a
+					// whole file; the line within the list means nothing.
+					if f.StartLine < 1 || f.StartLine > len(paths) {
+						continue
+					}
+					f.File = paths[f.StartLine-1]
+					f.StartLine, f.EndLine, f.Column, f.EndColumn = 0, 0, 0, 0
+					caps.apply(&f)
+					findings = append(findings, f)
+					continue
+				}
 				f.File = t.file
 				f.StartLine += t.lineOffset
 				if f.EndLine > 0 {
@@ -140,6 +166,21 @@ func (s *Scanner) Scan(b *skill.Bundle) *Report {
 	rep.Verdict = s.verdict(rep, b)
 	rep.Card = buildCard(b, rep)
 	return rep
+}
+
+// bundlePaths returns every file path in the bundle, sorted, for the paths
+// target. A path containing a line break is left out: it would split into two
+// lines and misattribute a match, and no real bundle file is named that way.
+func bundlePaths(b *skill.Bundle) []string {
+	var out []string
+	for _, f := range b.Files {
+		if f.Path == "" || strings.ContainsAny(f.Path, "\r\n") {
+			continue
+		}
+		out = append(out, f.Path)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // scanTarget is one unit of text a rule runs against. lineOffset maps a

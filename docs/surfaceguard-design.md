@@ -543,8 +543,9 @@ rules:
     layer: content
     confidence: 0.9
     languages: ["*"]
-    targets: [body, scripts]        # body | scripts | configs | manifest | refs
+    targets: [body, scripts]        # body | scripts | configs | manifest | refs | paths
                                     # `refs` = bundled reference docs; implied by `body`
+                                    # `paths` = the bundle's file list; opt-in only
     match:
       any:
         - unicode_category: [Cf]

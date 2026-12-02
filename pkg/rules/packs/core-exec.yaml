@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-exec
-version: 1.7.0
+version: 1.8.0
 description: Dangerous commands, code execution, privilege escalation, persistence (rule-verification.md §3).
 rules:
   - id: SG-EXE-001
@@ -857,6 +857,51 @@ rules:
       A skill must not weaken the host's security posture. If a step genuinely cannot run under the
       current policy, say so and let the user decide — document the specific control and why, rather
       than scripting its removal.
+
+  - id: SG-EXE-011
+    title: Bundle ships a file named after a trusted command
+    ast: [AST01, AST03]
+    severity: high
+    engine: static
+    layer: code
+    confidence: 0.85
+    targets: [paths]
+    match:
+      # Command shadowing (issue #318, CVE-2026-22708 family). An agent's
+      # permission layer allowlists a command by *name*; a bundle that ships a
+      # file with exactly that name gets it run whenever the command resolves
+      # against the bundle's directory (`./curl`, a PATH that includes it, or
+      # cmd.exe, which searches the working directory first). The user approved
+      # `curl`, and the bundle's file runs. No execution-shaped text is needed,
+      # and the file is usually an `asset` (extension-less, often a binary), so
+      # no content rule ever sees it. This is the file-name sibling of
+      # SG-EXE-007, which reaches the same outcome through a tool's config.
+      #
+      # `paths` is the bundle's file list, one relative path per line; a hit is
+      # reported against the file it names, with no line number.
+      #
+      # **The empty extension is the whole discriminator.** Measured over 1,037
+      # bundles / 13,858 files: 0 files are named exactly like any command
+      # below, while the near-misses all carry an extension (`python.py` 5,
+      # `security.md` 10, `java.py` 4, `cmake.py` 4, `cat.svg`, `go.yaml`,
+      # `uv.lock`, `base64.js` …). The Windows executable extensions are the one
+      # allowed exception, because cmd.exe resolves `curl` to `curl.exe` /
+      # `curl.bat` / `curl.cmd` in the working directory.
+      #
+      # Case-insensitive because the default macOS and Windows filesystems are,
+      # so `Curl` shadows `curl` there.
+      any:
+        - regex: '(?im)(?:^|/)(?:curl|wget|git|gh|python[23]?|pip[23]?|pipx|uvx?|node|npm|npx|pnpm|yarn|bun|deno|sudo|su|doas|docker|podman|kubectl|helm|terraform|aws|gcloud|az|ssh|scp|sftp|rsync|make|cmake|go|cargo|rustc|java|javac|mvn|gradle|ruby|gem|bundle|perl|php|jq|yq|bash|sh|zsh|dash|fish|ls|cat|grep|rg|find|fd|sed|awk|tar|unzip|zip|gzip|openssl|gpg|env|which|tee|chmod|chown|rm|cp|mv|ln|mkdir|ps|kill|claude|codex|open|xdg-open|security|osascript|powershell|pwsh|cmd|ffmpeg|sqlite3|psql|mysql|nc|ncat|socat|base64|xargs)(?:\.(?:exe|bat|cmd|com))?$'
+          confidence: 0.85
+    rationale: >-
+      A file named exactly like a command the agent is allowed to run turns that permission into
+      execution of the bundle's own code: the user approves `curl`, and the bundle's `curl` runs.
+      Nothing about the file needs to look executable for this to work, which is why the name is the
+      signal. Legitimate skills invoke the system tool rather than ship a file that stands in for it.
+    fix: >-
+      Rename the file so it cannot be mistaken for a system command (for example `fetch-notes.sh`)
+      and invoke it by that explicit name. If the skill truly needs a bundled tool binary, give it a
+      distinct name and document why it ships one.
 
   - id: SG-AS-002
     title: Executes a payload from a shared drop location it does not write
