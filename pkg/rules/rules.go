@@ -88,6 +88,12 @@ type Rule struct {
 // The reverse does not hold: `targets: [refs]` alone still means reference
 // docs only, so a rule can be scoped to them when that is what it wants.
 func (r *Rule) AppliesTo(target, language string) bool {
+	// The paths target is the bundle's file list, not content: a rule sees it
+	// only by naming it. A rule with no `targets:` means "all content", and
+	// running every such rule over file names would be a silent widening.
+	if target == "paths" {
+		return contains(r.Targets, "paths")
+	}
 	if len(r.Targets) > 0 && !contains(r.Targets, target) &&
 		!(target == "refs" && contains(r.Targets, "body")) {
 		return false

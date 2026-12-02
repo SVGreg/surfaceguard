@@ -104,9 +104,12 @@ once invented its own meanings for thirteen ids, which silently blocked its high
 
 ### Scan targets (and why `refs` is special)
 
-A rule runs against *targets*: `manifest`, `body`, `scripts`, `configs`, `refs`. The first two are
+A rule runs against *targets*: `manifest`, `body`, `scripts`, `configs`, `refs`, `paths`. The first two are
 sub-spans of `SKILL.md`; the rest are whole files, grouped by the `Role` that `pkg/skill.classify`
-assigns (`script`/`config`/`doc`, else inert `asset`).
+assigns (`script`/`config`/`doc`, else inert `asset`). `paths` is different: it is the bundle's file
+*list*, one relative path per line, covering every role including `asset`, so a rule can match a
+file's name (SG-EXE-011, command shadowing, issue #318). It is **opt-in**: only a rule that names
+`paths` in `targets:` sees it, and a hit is reported against the file it names, with no line.
 
 `refs` — bundled prose (`.md`, `.markdown`, `.mdx`, `.txt`, `.rst`, `.text`) — is a **sub-kind of
 `body`**: a rule declaring `body` runs on reference docs too, and they carry the same prose

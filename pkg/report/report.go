@@ -100,8 +100,14 @@ func flatFinding(w io.Writer, f model.Finding, opt Options, col func(string) str
 	if ids := strings.Join(f.AST, ", "); ids != "" {
 		astTag = fmt.Sprintf("  %s%s%s", col(cGray), sanitize(ids), col(cReset))
 	}
-	fmt.Fprintf(w, "  %s:%d  %s%s%s  %s%s%s  %s%s\n",
-		sanitize(f.File), f.StartLine,
+	// A whole-file finding (a file-name rule, a provenance result) has no line;
+	// print the bare path rather than a misleading ":0", as --snippet does.
+	loc := sanitize(f.File)
+	if f.StartLine > 0 {
+		loc = fmt.Sprintf("%s:%d", loc, f.StartLine)
+	}
+	fmt.Fprintf(w, "  %s  %s%s%s  %s%s%s  %s%s\n",
+		loc,
 		col(cBold), sanitize(f.RuleID), col(cReset),
 		sevC, severityText(f), col(cReset),
 		sanitize(f.Title), astTag)
