@@ -178,8 +178,9 @@ not a verdict. A recurring shape with no rule behind it is a candidate detection
 `docs/planned-rules.md` with an id allocated per `docs/rule-verification.md` — **never invent an id**
 and never reuse one from a backlog row (issue #54 is why).
 
-**D. Drift.** `corpus_ledger.py record` prints every bundle whose `content_hash` differs from the
-one the ledger last saw, and marks the ones whose **verdict** changed with it. Read those first:
+**D. Drift.** `corpus_ledger.py record` prints every bundle whose `drift_hash` differs from the
+one the ledger last saw — the bundle hash minus registry-generated files such as ClawHub's
+`skill-card.md` (`REGISTRY_GENERATED`; issue #322), so it answers "did the publisher change it?" — and marks the ones whose **verdict** changed with it. Read those first:
 a widely-installed skill whose bytes moved since the last sweep is the most security-relevant thing
 a repeated sweep can produce, and it is this project's own argument made concrete — a scan result
 binds to a content hash, not to a name, so it goes stale silently the moment the content drifts.
