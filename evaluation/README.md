@@ -90,7 +90,8 @@ so a sweep can be scanned from a quarantine directory outside the repo.
 Sweeps do not re-measure the same slice: `corpus_ledger.py` remembers what was
 fetched and skips it next time unless the rule packs moved, the source repo gained
 commits, or the TTL lapsed — so successive sweeps walk down the ranking, and a
-bundle that *is* refetched gets its `content_hash` compared against the last one,
+bundle that *is* refetched gets its `drift_hash` (the bundle hash minus files the registry
+generates, such as ClawHub's `skill-card.md`) compared against the last one,
 which is how drift surfaces.
 
 A bundle's identity is its **source commit plus its path in the repo**, not the

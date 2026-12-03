@@ -215,8 +215,10 @@ that the other corpora lack.
    practice), when its **source repo has new commits** (`git ls-remote`, no clone), or when the TTL
    lapses (`LEDGER_TTL_DAYS`, default 60). `orgs` is exempt — the regression anchor is re-scanned
    every time. `record` also stores each bundle's `content_hash` (via `guard --no-scan`) and reports
-   **drift**: a widely-installed skill whose bytes changed since the last sweep, and whether its
-   verdict changed with them.
+   **drift**: a widely-installed skill whose publisher-authored files changed since the last sweep,
+   and whether its verdict changed with them. Drift compares a separate `drift_hash` that leaves out
+   registry-generated files (`REGISTRY_GENERATED` — ClawHub's `skill-card.md`, which churns in ~96%
+   of bundles; issue #322).
 4. `report_html.py` — render a `stats.json` into a single self-contained interactive HTML
    page, no external assets (env: `STATS_NAME`, `HTML_NAME`, `REPORT_TITLE`).
 

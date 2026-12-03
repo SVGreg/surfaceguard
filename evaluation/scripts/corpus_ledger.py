@@ -21,7 +21,15 @@ looked is the single most security-relevant thing a repeated sweep can produce,
 and it is this project's own thesis — a scan claim binds to a content hash, not
 to a name. The `git ls-remote` check is coarse (it sees any commit to the repo,
 not to the bundle) so it over-fetches rather than under-fetches; the precise
-answer is the `content_hash` comparison this script records after the fetch.
+answer is the `drift_hash` comparison this script records after the fetch.
+
+Drift asks "did the *publisher* change the skill?", which is not the same as
+"did any byte move". A registry can ship files it generates itself: ClawHub
+regenerates `skill-card.md` constantly, and on a 150-bundle re-fetch 130 of 132
+changed bundles differed *only* there (issue #322), so a whole-bundle hash
+reported ~96% drift, all of it registry churn. `drift_hash` is the bundle hash
+minus the files in REGISTRY_GENERATED; `content_hash` (the canonical hash,
+which is what a provenance claim binds to) is still recorded alongside it.
 
 Ledger lives at `.claude/maintenance/corpus-seen.json` — per-machine loop state,
 git-ignored, the same class of thing as `state.json`. Losing it costs one
@@ -42,6 +50,7 @@ Env:
 """
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -92,6 +101,44 @@ def pack_versions(binary=None):
             name, _, rest = line[len("rulepack "):].partition("@")
             out[name] = rest.split()[0]
     return out
+
+
+# Files a registry writes into every bundle it serves, by source, as paths
+# relative to the bundle root. They are not the publisher's, so they are left
+# out of the drift hash. `_meta.json` (ClawHub) stays in: it holds the published
+# version and changes only when the publisher publishes.
+REGISTRY_GENERATED = {
+    "clawhub": {"skill-card.md"},
+}
+
+
+def drift_hash(bundle_dir, source):
+    """sha256 over the bundle's publisher-authored files: every regular file
+    (symlinks and .git skipped, as the loader does) except REGISTRY_GENERATED.
+    None when the directory cannot be read."""
+    skip = REGISTRY_GENERATED.get(source, set())
+    root = pathlib.Path(bundle_dir)
+    entries = []
+    try:
+        for dirpath, dirs, files in os.walk(root):
+            dirs[:] = sorted(d for d in dirs
+                             if d != ".git" and not os.path.islink(os.path.join(dirpath, d)))
+            for name in files:
+                full = pathlib.Path(dirpath, name)
+                if full.is_symlink() or not full.is_file():
+                    continue
+                rel = full.relative_to(root).as_posix()
+                if rel in skip:
+                    continue
+                entries.append((rel, hashlib.sha256(full.read_bytes()).hexdigest()))
+    except OSError:
+        return None
+    if not entries:
+        return None
+    h = hashlib.sha256()
+    for rel, digest in sorted(entries):
+        h.update(f"{rel}\0{digest}\n".encode())
+    return "sha256:" + h.hexdigest()
 
 
 def content_hash(bundle_dir, binary=None):
@@ -193,7 +240,7 @@ def cmd_record(a):
 
     led = load()
     packs = pack_versions(a.binary)
-    drifted, changed_verdict, new = [], [], 0
+    drifted, changed_verdict, new, baseline = [], [], 0, 0
 
     for f in sorted(raw.glob("*.json")):
         try:
@@ -206,13 +253,20 @@ def cmd_record(a):
         key = f"{a.source}/{slug}"
         prior = led["skills"].get(key)
         h = content_hash(path, a.binary)
+        dh = drift_hash(path, a.source)
         verdict = rep.get("verdict")
         n = len(rep.get("findings") or [])
 
         if prior is None:
             new += 1
         else:
-            if h and prior.get("content_hash") and h != prior["content_hash"]:
+            # Compare drift hashes only. An entry recorded before drift_hash
+            # existed has no baseline: comparing its content_hash instead would
+            # report every registry-churned bundle once more, which is exactly
+            # the noise drift_hash exists to remove.
+            if not prior.get("drift_hash"):
+                baseline += 1
+            elif dh and dh != prior["drift_hash"]:
                 drifted.append((key, prior.get("last_fetched"), prior.get("verdict"), verdict))
                 if verdict != prior.get("verdict"):
                     changed_verdict.append(key)
@@ -224,6 +278,7 @@ def cmd_record(a):
             "repo_commit": m.get("commit") or (prior or {}).get("repo_commit"),
             "skill_path": m.get("skill_path") or (prior or {}).get("skill_path"),
             "content_hash": h or (prior or {}).get("content_hash"),
+            "drift_hash": dh or (prior or {}).get("drift_hash"),
             "last_fetched": today(),
             "packs": packs or (prior or {}).get("packs") or {},
             "verdict": verdict,
@@ -232,10 +287,13 @@ def cmd_record(a):
 
     save(led)
     total = sum(1 for k in led["skills"] if k.startswith(a.source + "/"))
+    if baseline:
+        print(f"[ledger] {baseline} previously seen without a drift hash: baseline recorded, "
+              "drift reported from the next sweep")
     print(f"[ledger] {a.source}: {new} new, {len(drifted)} drifted, "
           f"{total} known; {len(led['skills'])} entries total -> {LEDGER}")
     if drifted:
-        print("\nD — drift (content changed since the ledger last saw it):")
+        print("\nD — drift (publisher-authored files changed since the ledger last saw it):")
         for key, seen, old_v, new_v in drifted:
             mark = "  <- VERDICT CHANGED" if old_v != new_v else ""
             print(f"  {key}\n      last seen {seen}: {old_v} -> {new_v}{mark}")
