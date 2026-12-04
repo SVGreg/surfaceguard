@@ -31,6 +31,7 @@ Only bundles that actually contain a SKILL.md are kept. Requires `gh` on PATH an
 authenticated (`gh auth status`).
 """
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -138,6 +139,39 @@ def download_dir(owner, repo, ref, path, dest, depth=0, budget=None):
     return written
 
 
+def bundle_slug(owner, repo, name, skill_path):
+    """The bundle's directory name and ledger key: unique per skill *path*.
+
+    It used to be `owner__repo__<leaf name>`, so sibling skills sharing a leaf —
+    `.claude/skills/journal/` and `.codex/skills/journal/`, or four `release/`
+    dirs in one repo — collapsed onto one slug and overwrote each other on disk
+    (issue #324). The 2026-09-19 sweep reported 150 bundles and kept 146; three
+    fetched skills were never scanned. A short hash of the skill's directory
+    keeps the readable prefix and makes the name a function of the path.
+    """
+    skill_dir = os.path.dirname(skill_path.strip("/"))
+    h = hashlib.sha256(skill_dir.encode()).hexdigest()[:8]
+    return f"{owner}__{repo}__{name}--{h}".replace("/", "_")
+
+
+def legacy_slug(owner, repo, name):
+    """The pre-#324 slug, still the key of ledger entries recorded before it."""
+    return f"{owner}__{repo}__{name}".replace("/", "_")
+
+
+def ledger_entry(led, key, legacy_key, skill_path):
+    """The ledger entry for this bundle, reading a pre-#324 key when it is provably
+    the same skill. A legacy entry is shared by every sibling that collided on it,
+    so it counts only when it recorded this exact skill_path; one without a path
+    could belong to any sibling, and treating it as unseen costs one re-fetch."""
+    if key in led:
+        return led[key]
+    old = led.get(legacy_key)
+    if old and (old.get("skill_path") or "").strip("/") == skill_path.strip("/"):
+        return old
+    return None
+
+
 def load_skip():
     skip = set()
     for d in SKIP_DIRS:
@@ -158,7 +192,7 @@ def main():
     # A renamed repo stays listed under its old name too (issue #315). The commit
     # is only known with the ledger on — that is when `ls-remote` runs — so the
     # (commit, path) dedup applies to ledger sweeps, which is how sweeps run.
-    taken, known, dupes = {}, {}, 0
+    taken, known, dupes, collisions = {}, {}, 0, 0
     if LEDGER_SOURCE:
         led = corpus_ledger.load()["skills"]
         packs = corpus_ledger.pack_versions()
@@ -195,8 +229,9 @@ def main():
             if per_repo.get(repo_key, 0) >= MAX_PER_REPO:
                 continue
             name = s.get("name") or os.path.basename(os.path.dirname(skill_path))
-            slug = f"{owner}__{repo}__{name}".replace("/", "_")
-            if name.lower() in skip or slug.lower() in skip:
+            slug = bundle_slug(owner, repo, name, skill_path)
+            legacy = legacy_slug(owner, repo, name)
+            if name.lower() in skip or slug.lower() in skip or legacy.lower() in skip:
                 continue
             if led is not None:
                 # One `ls-remote` per repo per run: it is both the drift check for
@@ -205,7 +240,8 @@ def main():
                 if repo_key not in heads:
                     heads[repo_key] = corpus_ledger.repo_head(repo_key)
                 key = f"{LEDGER_SOURCE}/{slug}"
-                fetch, _ = corpus_ledger.decide(key, led.get(key), packs,
+                entry = ledger_entry(led, key, f"{LEDGER_SOURCE}/{legacy}", skill_path)
+                fetch, _ = corpus_ledger.decide(key, entry, packs,
                                                 repo_head=heads[repo_key], source=LEDGER_SOURCE)
                 if not fetch:
                     skipped += 1
@@ -219,6 +255,15 @@ def main():
                 continue
             skill_dir = os.path.dirname(skill_path)
             dest = os.path.join(OUT_DIR, slug)
+            # Never write into a bundle directory that already exists: a second
+            # writer would merge its files over the first and the sweep would
+            # report a bundle it no longer has. The slug is unique per path now,
+            # so this firing means a new collision shape — make it loud.
+            if os.path.lexists(dest):
+                collisions += 1
+                print(f"    - {slug:<48} SKIP (directory exists: refusing to overwrite "
+                      f"{skill_path})", flush=True)
+                continue
             n = download_dir(owner, repo, branch, skill_dir, dest)
             if n == 0 or not os.path.exists(os.path.join(dest, "SKILL.md")):
                 continue
@@ -242,6 +287,7 @@ def main():
         json.dump(manifest, f, indent=2)
     tail = f", {skipped} skipped as already-seen-and-unchanged" if LEDGER_SOURCE else ""
     tail += f", {dupes} skipped as duplicates of another listed repo" if dupes else ""
+    tail += f", {collisions} REFUSED: bundle directory already existed" if collisions else ""
     print(f"\n[done] {ok} bundles saved{tail} -> {OUT_DIR}")
     if LEDGER_SOURCE:
         print("[*] record the results afterwards: "
