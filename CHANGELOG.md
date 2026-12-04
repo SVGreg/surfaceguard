@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.6](https://github.com/SVGreg/surfaceguard/compare/v0.6.5...v0.6.6) (2026-12-04)
+
+
+### Features
+
+* **rules:** SG-EXE-011 flags a bundle file named after a trusted command — rules can now match file names via a `paths` target (closes [#318](https://github.com/SVGreg/surfaceguard/issues/318)) ([#453](https://github.com/SVGreg/surfaceguard/issues/453)) ([039d6ef](https://github.com/SVGreg/surfaceguard/commit/039d6efd1647c5304e3ddf0590457ddda07d7968))
+
+
+### Bug Fixes
+
+* **eval:** a renamed repo listed under two names is fetched once, not twice — dedup on commit + path (closes [#315](https://github.com/SVGreg/surfaceguard/issues/315)) ([#451](https://github.com/SVGreg/surfaceguard/issues/451)) ([f9f1098](https://github.com/SVGreg/surfaceguard/commit/f9f1098784262e3d22034b786466369e92d1b48b))
+* **eval:** SkillsMP sibling skills with the same folder name no longer overwrite each other — slug carries a hash of the skill path (closes [#324](https://github.com/SVGreg/surfaceguard/issues/324)) ([#455](https://github.com/SVGreg/surfaceguard/issues/455)) ([8605219](https://github.com/SVGreg/surfaceguard/commit/86052198c4f936ede37875134175be1062728a39))
+* **eval:** sweep drift ignores registry-generated files — ClawHub's skill-card.md no longer reports ~96% of bundles as changed (closes [#322](https://github.com/SVGreg/surfaceguard/issues/322)) ([#454](https://github.com/SVGreg/surfaceguard/issues/454)) ([b80c8b4](https://github.com/SVGreg/surfaceguard/commit/b80c8b4e0f3e52ae21373bdb7fc12dcc7fdd78e6))
+
 ## [0.6.5](https://github.com/SVGreg/surfaceguard/compare/v0.6.4...v0.6.5) (2026-11-30)
 
 
