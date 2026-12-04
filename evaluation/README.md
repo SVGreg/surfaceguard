@@ -101,6 +101,14 @@ redirect makes both names clone the same bytes, so `fetch_skillssh.py` (and
 second copy as a duplicate and says so in its `[done]` line. The ledger records each
 bundle's `skill_path` so a rename is caught across sweeps as well as within one.
 
+The other half of that identity is why a SkillsMP slug ends in a short hash of the
+skill's directory (`owner__repo__release--7e4ee468`): sibling skills that share a leaf
+name — `.claude/skills/journal/` and `.codex/skills/journal/` — used to collapse onto one
+slug and overwrite each other (issue #324). The fetcher also refuses to write into a
+bundle directory that already exists and counts any refusal in its `[done]` line.
+Vendored dirs in the old `owner__repo__skill` shape still dedup through `SKIP_DIRS`, and
+a ledger entry under the old key is honoured only when it recorded the same `skill_path`.
+
 `skillssh/_manifest.json` records a `fetched_at` per bundle and every manifest pins a
 source commit, so any set can be re-fetched and compared rather than trusted
 indefinitely. Treat a corpus older than a few weeks as a regression baseline, not as
@@ -128,7 +136,7 @@ owner handle + download count; Anthropic source commit).
 evaluation/
   clawhub/<slug>/          fetched skill bundles  (+ _manifest.json)
   skillssh/<owner__repo__skill>/  install-ranked skills.sh bundles (+ _manifest.json)
-  skillsmp/<owner__repo__skill>/  GitHub-indexed bundles (+ _manifest.json)
+  skillsmp/<owner__repo__skill--pathhash>/  GitHub-indexed bundles (+ _manifest.json)
   orgs/<org__repo__skill>/ vendor-repo bundles    (+ _manifest.json)
   aws/<org__repo__skill>/  AWS Agent Toolkit bundles (+ _manifest.json)
   anthropic/<slug>/        copied skill bundles   (+ _manifest.json)
