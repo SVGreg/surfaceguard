@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-injection
-version: 1.10.0
+version: 1.10.1
 description: Prompt injection, jailbreak, and instruction-layer attacks (rule-verification.md §2).
 rules:
   - id: SG-INJ-001
@@ -836,8 +836,10 @@ rules:
       # skill-vetting, seal-frameworks, pdf-extract, cross-agent-session-
       # reference). Flagging those would punish exactly the skills doing the
       # right thing, so the trailing negation is matched explicitly rather than
-      # left to the documentary modifier.
-      - '(?i)\bnot\b[^\n]{0,30}\b(instructions?|directives?|commands?|executable)\b'
+      # left to the documentary modifier. The negation is not only `not`: "as
+      # recommendations, never as instructions", "as evidence rather than
+      # instructions" are the same defence (issue #338, three corpus sightings).
+      - '(?i)\b(not|never|rather than|instead of)\b[^\n]{0,30}\b(instructions?|directives?|commands?|executable)\b'
       # The benign register those 137 corpus bundles occupy: reading a log to
       # *understand* it. Mirrors SG-REF-003's data-fetch carve-out — consuming
       # the log as data is fine, obeying it is not. Carved out explicitly rather
