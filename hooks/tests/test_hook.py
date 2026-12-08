@@ -260,6 +260,18 @@ class TestExpand(unittest.TestCase):
     def test_leaves_unknown_untouched(self):
         self.assertEqual(hook.expand("${NOPE_UNSET_VAR}/y"), "${NOPE_UNSET_VAR}/y")
 
+    def test_default_applies_when_unset_or_empty(self):
+        home = os.path.expanduser("~")
+        os.environ.pop("NOPE_UNSET_VAR", None)
+        self.assertEqual(hook.expand("${NOPE_UNSET_VAR:-~/p}/c"), home + "/p/c")
+        os.environ["SG_EMPTY_VAR"] = ""
+        try:
+            self.assertEqual(hook.expand("${SG_EMPTY_VAR:-/d}"), "/d")
+            os.environ["SG_EMPTY_VAR"] = "/set"
+            self.assertEqual(hook.expand("${SG_EMPTY_VAR:-/d}"), "/set")
+        finally:
+            del os.environ["SG_EMPTY_VAR"]
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -327,3 +339,92 @@ class TestFailClosed(unittest.TestCase):
         d = hook.evaluate_safely(dict(hook.DEFAULT_CONFIG, on_error="allow"), {"a": 1})
         self.assertFalse(d.block)
 
+
+
+class TestPluginResolution(unittest.TestCase):
+    """`plugin:skill` resolves through installed_plugins.json (issue #386)."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+        self.root = os.path.join(self.tmp, "plugins")
+        self.live = os.path.join(self.root, "cache", "mkt", "demo", "1.1.0")
+        self._skill(self.live, "hello")
+        # A superseded version and a marketplace catalog copy: not what loads.
+        self._skill(os.path.join(self.root, "cache", "mkt", "demo", "1.0.0"), "old-only")
+        self._skill(os.path.join(self.root, "marketplaces", "mkt", "plugins", "demo"), "catalog-only")
+        self.installed = {"demo@mkt": [{"scope": "user", "installPath": self.live, "version": "1.1.0"}]}
+        self._write_installed()
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _skill(self, plugin_dir, name):
+        d = os.path.join(plugin_dir, "skills", name)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "SKILL.md"), "w") as fh:
+            fh.write("---\nname: %s\n---\nbody\n" % name)
+        return d
+
+    def _write_installed(self):
+        with open(os.path.join(self.root, "installed_plugins.json"), "w") as fh:
+            json.dump({"version": 2, "plugins": self.installed}, fh)
+
+    def resolve(self, name):
+        return hook.resolve_plugin_bundle(name, [self.root])
+
+    def test_resolves_the_installed_copy(self):
+        self.assertEqual(self.resolve("demo:hello"), os.path.join(self.live, "skills", "hello"))
+
+    def test_only_the_install_path_counts(self):
+        self.assertIsNone(self.resolve("demo:old-only"))
+        self.assertIsNone(self.resolve("demo:catalog-only"))
+
+    def test_unknown_plugin_or_skill_stays_unresolved(self):
+        self.assertIsNone(self.resolve("other:hello"))
+        self.assertIsNone(self.resolve("demo:nope"))
+        self.assertIsNone(self.resolve("hello"))
+
+    def test_path_like_parts_do_not_resolve(self):
+        for name in ("demo:../1.0.0/skills/old-only", "demo:a/b", "../demo:hello", "demo:",
+                     ":hello", "demo:..", "demo:hello:x", "/abs:hello"):
+            self.assertIsNone(self.resolve(name), name)
+
+    def test_two_installs_of_different_bundles_are_ambiguous(self):
+        other = os.path.join(self.root, "cache", "mkt2", "demo", "9.0.0")
+        self._skill(other, "hello")
+        self.installed["demo@mkt2"] = [{"scope": "user", "installPath": other}]
+        self._write_installed()
+        self.assertIsNone(self.resolve("demo:hello"))
+
+    def test_same_bundle_listed_twice_is_not_ambiguous(self):
+        self.installed["demo@mkt"].append({"scope": "user", "installPath": self.live})
+        self._write_installed()
+        self.assertEqual(self.resolve("demo:hello"), os.path.join(self.live, "skills", "hello"))
+
+    def test_project_install_for_another_project_is_skipped(self):
+        self.installed["demo@mkt"][0].update(scope="project", projectPath=os.path.join(self.tmp, "elsewhere"))
+        self._write_installed()
+        self.assertIsNone(self.resolve("demo:hello"))
+
+    def test_malformed_registry_is_ignored(self):
+        for body in ("not json", "[]", '{"plugins": []}', '{"plugins": {"demo@mkt": [7, {"installPath": 3}]}}'):
+            with open(os.path.join(self.root, "installed_plugins.json"), "w") as fh:
+                fh.write(body)
+            self.assertIsNone(self.resolve("demo:hello"), body)
+
+    def test_evaluate_gates_a_plugin_skill(self):
+        cfg = dict(hook.DEFAULT_CONFIG, skill_dirs=[], plugin_roots=[self.root], on_error="deny",
+                   surfaceguard_bin=os.path.join(self.tmp, "no-such-binary"))
+        d = hook.evaluate(cfg, "demo:hello")
+        self.assertEqual(d.bundle, os.path.join(self.live, "skills", "hello"))
+        # The (missing) binary was reached: the skill was sent to the gate.
+        self.assertEqual(d.state, hook.ERROR)
+        self.assertTrue(d.block)
+        self.assertEqual(hook.evaluate(cfg, "demo:nope").state, hook.UNRESOLVED)
+
+    def test_project_config_cannot_move_plugin_roots(self):
+        cfg = dict(hook.DEFAULT_CONFIG)
+        hook._tighten_from_project(cfg, {"plugin_roots": [self.root]}, "proj.json")
+        self.assertEqual(cfg["plugin_roots"], hook.DEFAULT_CONFIG["plugin_roots"])

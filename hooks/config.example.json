@@ -6,6 +6,9 @@
     "${CLAUDE_PROJECT_DIR}/.claude/skills",
     "${HOME}/.claude/skills"
   ],
+  "plugin_roots": [
+    "${CLAUDE_CODE_PLUGIN_CACHE_DIR:-~/.claude/plugins}"
+  ],
   "builtin_allowlist": [
     "artifact-design", "dataviz", "code-review", "run", "verify"
   ],

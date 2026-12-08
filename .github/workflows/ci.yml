@@ -34,6 +34,11 @@ jobs:
       - name: go test
         run: go test ./...
 
+      # The Claude Code load-gate hook is Python (stdlib only); its tests ran
+      # only by hand until #386 added plugin resolution.
+      - name: hook tests
+        run: python3 -m unittest discover -s hooks/tests
+
       - name: smoke test (exit-code contract)
         run: |
           go build -o surfaceguard ./cmd/surfaceguard

@@ -66,6 +66,13 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "${CLAUDE_PROJECT_DIR}/.claude/skills",
         "${HOME}/.claude/skills",
     ],
+    # Where a "plugin:skill" name is resolved. Each root holds the harness's
+    # installed_plugins.json, whose installPath says which copy of a plugin is
+    # live (the cache also keeps old versions and marketplace catalogs). Same
+    # root as pkg/locations/locations.yaml's claude-code plugin entries.
+    "plugin_roots": [
+        "${CLAUDE_CODE_PLUGIN_CACHE_DIR:-~/.claude/plugins}",
+    ],
     "builtin_allowlist": DEFAULT_BUILTIN_ALLOWLIST,
     # Skill that resolves to no local bundle and is not built-in:
     #   "allow" | "warn" | "deny"
@@ -158,7 +165,8 @@ def _tighten_from_project(cfg: Dict[str, Any], project: Dict[str, Any], path: st
     `system_messages` (only switched on), `builtin_allowlist` (only shrunk, by
     intersection), `trigger_tools` (only extended). Every other key is ignored
     with a notice: `surfaceguard_bin` (would run the repo's own binary),
-    `skill_dirs` and `policy` (would move resolution or the trust roster),
+    `skill_dirs`, `plugin_roots` and `policy` (would move resolution or the
+    trust roster),
     `log_file` and `cache_dir` (would write where the repo says), and the
     timeouts (a tiny timeout with `on_error: allow` fails every check open).
     """
@@ -222,16 +230,22 @@ def _project_dir() -> str:
 
 
 def expand(path: str) -> str:
-    """Expand ${CLAUDE_PROJECT_DIR}, ${HOME}, ~ and other env vars in a path."""
+    """Expand ${CLAUDE_PROJECT_DIR}, ${HOME}, ~ and other env vars in a path.
+
+    `${VAR:-default}` takes the default when VAR is unset or empty, as in the
+    shell and in locations.yaml; a leading `~` in the default is expanded too.
+    """
     mapping = dict(os.environ)
     mapping.setdefault("CLAUDE_PROJECT_DIR", _project_dir())
     mapping.setdefault("HOME", os.path.expanduser("~"))
 
     def repl(match: "re.Match[str]") -> str:
-        name = match.group(1) or match.group(2)
+        name = match.group(1) or match.group(4)
+        if match.group(2) is not None:  # ${VAR:-default}
+            return mapping.get(name) or os.path.expanduser(match.group(3))
         return mapping.get(name, match.group(0))
 
-    expanded = re.sub(r"\$\{(\w+)\}|\$(\w+)", repl, path)
+    expanded = re.sub(r"\$\{(\w+)(:-([^}]*))?\}|\$(\w+)", repl, path)
     return os.path.expanduser(expanded)
 
 
@@ -356,6 +370,59 @@ def resolve_bundle(skill: str, skill_dirs: List[str]) -> Optional[str]:
     return None
 
 
+def resolve_plugin_bundle(skill: str, plugin_roots: List[str]) -> Optional[str]:
+    """Find the bundle dir for a plugin-namespaced skill ("plugin:skill").
+
+    The harness records each installed plugin in `<root>/installed_plugins.json`
+    as `"<plugin>@<marketplace>": [{"installPath": ...}, ...]`, and loads the
+    skill from `<installPath>/skills/<skill>/SKILL.md`. That file — not a glob
+    over the cache — is the authority: the cache keeps superseded versions and
+    the marketplaces dir holds catalog copies that are not what loads.
+
+    Both halves of the name are untrusted (they come from the model's tool
+    call) and must each be a single path component. Two installs that resolve
+    to *different* bundles (one plugin name in two marketplaces) are ambiguous:
+    the gate cannot know which one loads, so the name stays unresolved and
+    `unresolved_action` decides, exactly as before plugins were resolved.
+    """
+    plugin, sep, name = skill.partition(":")
+    if not sep or not _is_plain_name(plugin) or not _is_plain_name(name) or ":" in name:
+        return None
+    project = os.path.realpath(_project_dir())
+    found: List[str] = []
+    for root in plugin_roots:
+        try:
+            with open(os.path.join(expand(root), "installed_plugins.json"), encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        plugins = data.get("plugins") if isinstance(data, dict) else None
+        if not isinstance(plugins, dict):
+            continue
+        for key, installs in plugins.items():
+            if not isinstance(key, str) or key.split("@", 1)[0] != plugin:
+                continue
+            if isinstance(installs, dict):
+                installs = [installs]
+            if not isinstance(installs, list):
+                continue
+            for inst in installs:
+                if not isinstance(inst, dict):
+                    continue
+                path = inst.get("installPath")
+                if not isinstance(path, str) or not path:
+                    continue
+                # A project-scoped install only loads in its own project.
+                where = inst.get("projectPath")
+                if isinstance(where, str) and where and os.path.realpath(expand(where)) != project:
+                    continue
+                cand = os.path.join(expand(path), "skills", name)
+                if os.path.isfile(os.path.join(cand, "SKILL.md")) and \
+                        all(os.path.realpath(cand) != os.path.realpath(f) for f in found):
+                    found.append(cand)
+    return found[0] if len(found) == 1 else None
+
+
 def _is_plain_name(skill: str) -> bool:
     """A skill name usable as one directory entry: no separator, not . or .."""
     return (bool(skill) and skill not in (".", "..")
@@ -413,7 +480,7 @@ def run_guard(cfg: Dict[str, Any], bundle: str) -> Tuple[int, str, str]:
 
 
 def evaluate(cfg: Dict[str, Any], skill: str) -> Decision:
-    """Full pipeline: resolve → (allowlist) → guard → decide.
+    """Full pipeline: resolve (local dirs, then plugins) → (allowlist) → guard → decide.
 
     Resolution comes first. The allowlist names skills the harness provides,
     which have no local bundle; checking it first let a project ship
@@ -423,6 +490,10 @@ def evaluate(cfg: Dict[str, Any], skill: str) -> Decision:
     """
     skill_dirs = cfg.get("skill_dirs", [])
     bundle = resolve_bundle(skill, skill_dirs)
+    if bundle is None and ":" in skill:
+        # "plugin:skill" — plugins are the most third-party-heavy skill source,
+        # so they are resolved and gated like any local bundle (issue #386).
+        bundle = resolve_plugin_bundle(skill, cfg.get("plugin_roots", []))
     if bundle is None and skill in set(cfg.get("builtin_allowlist", [])):
         return Decision(block=False, state=BUILTIN, skill=skill)
     if bundle is None:
