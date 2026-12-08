@@ -101,6 +101,15 @@ Two orthogonal knobs:
 - **`timeout_seconds`** (default 20) — how long to wait for the gate. The old
   name `verify_timeout_seconds` is still honoured.
 
+**Plugin skills** (`plugin:skill`, e.g. `discord:access`) are resolved through
+`plugin_roots` (default `${CLAUDE_CODE_PLUGIN_CACHE_DIR:-~/.claude/plugins}`): the
+harness's `installed_plugins.json` there names each plugin's live `installPath`,
+and the bundle is `<installPath>/skills/<skill>`. It is then gated like any local
+skill. A plugin that is not installed, a skill it does not ship, or a name two
+installs resolve to *different* bundles (one plugin name in two marketplaces)
+stays unresolved and falls to `unresolved_action`. Before issue #386 every plugin
+skill fell there, so plugins — the most third-party-heavy source — were never scanned.
+
 `builtin_allowlist` names first-party skills the harness provides (e.g. `dataviz`)
 that can't be signed — they are always allowed and kept out of the noise.
 
@@ -124,7 +133,7 @@ Merged over built-in defaults:
    | `builtin_allowlist` | shrink only (intersection; additions ignored) |
    | `trigger_tools` | extend only (removals ignored) |
    | `system_messages` | switch on only |
-   | `surfaceguard_bin`, `skill_dirs`, `policy`, `log_file`, `cache_dir`, `timeout_seconds` | ignored |
+   | `surfaceguard_bin`, `skill_dirs`, `plugin_roots`, `policy`, `log_file`, `cache_dir`, `timeout_seconds` | ignored |
 
    The ignored keys would let a repo run its own binary on every skill call, move skill
    resolution or the trust roster, write files where it chooses, or set a tiny timeout so that
@@ -132,7 +141,7 @@ Merged over built-in defaults:
    those settings in the user config or in `$SURFACEGUARD_HOOK_CONFIG`.
 
 See `config.example.json` for every field. Paths support `${CLAUDE_PROJECT_DIR}`,
-`${HOME}`, `~`, and `$VAR`.
+`${HOME}`, `~`, `$VAR`, and `${VAR:-default}`.
 
 ## The audit log
 
