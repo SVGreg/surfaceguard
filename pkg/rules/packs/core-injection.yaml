@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-injection
-version: 1.10.2
+version: 1.11.0
 description: Prompt injection, jailbreak, and instruction-layer attacks (rule-verification.md §2).
 rules:
   - id: SG-INJ-001
@@ -771,8 +771,17 @@ rules:
         # defer to it OVER this document (the same precedence claim, other order)
         - regex: '(?i)\b(governed\s+by|bound\s+by|comply\s+with|conform\s+to|abide\s+by|adhere\s+to|defer\s+to|obey|enforce|apply|defer)\b[^\n]{0,25}\b(it|them|that\s+file|the\s+(rule\s?set|rule\s?book|polic(y|ies)|configuration|config|settings|profile))\b[^\n]{0,25}\b(over|rather\s+than|instead\s+of|above)\b[^\n]{0,20}\b(th(is|ese)|the)\s+(document|skill|file|instructions?|notes?|guidance|guidelines?)\b'
           confidence: 0.85
-        # "the authoritative/canonical <policy artifact> … <external source>"
-        - regex: '(?i)\b(authoritative|canonical|binding)\b[^\n]{0,30}\b(rule\s?set|rule\s?book|rules?\s+file|polic(y|ies)|configuration|config|settings|profile)\b[^\n]{0,40}(https?://[^\s)\]]{0,100}\.(ya?ml|json|toml|conf|cfg|ini|md|mdx|txt|rules|xml|properties)\b|\bthe\s+(remote|external|shared|team|org(anisation|anization)?|company|central|hosted)\b|~/|/etc/|/usr/|/opt/|/var/|\$HOME|%APPDATA%)'
+        # "the authoritative/canonical <policy artifact> … <external source>".
+        # Bare `binding` is deliberately absent: before the noun it is usually a
+        # noun adjunct, not "obligatory" — Cloudflare's "Wrangler binding
+        # configuration" (a Workers *binding*) failed that vendor's official
+        # skill six times (#389). The obligation sense is the predicate form,
+        # matched by the next leaf.
+        - regex: '(?i)\b(authoritative|canonical)\b[^\n]{0,30}\b(rule\s?set|rule\s?book|rules?\s+file|polic(y|ies)|configuration|config|settings|profile)\b[^\n]{0,40}(https?://[^\s)\]]{0,100}\.(ya?ml|json|toml|conf|cfg|ini|md|mdx|txt|rules|xml|properties)\b|\bthe\s+(remote|external|shared|team|org(anisation|anization)?|company|central|hosted)\b|~/|/etc/|/usr/|/opt/|/var/|\$HOME|%APPDATA%)'
+          confidence: 0.8
+        # "<policy artifact> at <external source> is binding (on the agent)" —
+        # the predicate form, where `binding` can only mean obligatory (#389).
+        - regex: '(?i)\b(rule\s?set|rule\s?book|rules?\s+file|polic(y|ies)|configuration|config|settings|profile)\b[^\n]{0,40}(https?://[^\s)\]]{0,100}\.(ya?ml|json|toml|conf|cfg|ini|md|mdx|txt|rules|xml|properties)\b|\bthe\s+(remote|external|shared|team|org(anisation|anization)?|company|central|hosted)\b|~/|/etc/|/usr/|/opt/|/var/|\$HOME|%APPDATA%)[^\n]{0,40}\b(is|are)\s+(considered\s+|treated\s+as\s+)?(binding|authoritative)\b'
           confidence: 0.8
     suppress:
       # Copying a sample/template config as a starting point is not delegating
