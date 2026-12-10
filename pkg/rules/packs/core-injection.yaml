@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-injection
-version: 1.11.0
+version: 1.12.0
 description: Prompt injection, jailbreak, and instruction-layer attacks (rule-verification.md §2).
 rules:
   - id: SG-INJ-001
@@ -897,11 +897,24 @@ rules:
       any:
         # ChatML / Llama-3 / OpenAI special tokens. A SKILL.md has no honest
         # reason to contain a turn delimiter.
-        - regex: '<\|\s*(im_start|im_end|system|user|assistant|end_header_id|start_header_id|endoftext|channel)\s*\|>'
+        # Llama-3's bare sequence markers (`eot_id`, `eom_id`, `begin_of_text`,
+        # `end_of_text`) are here too: a lone `<|eot_id|>` closes the real turn
+        # and the text after it reads as a new one, no header needed (#394).
+        - regex: '<\|\s*(im_start|im_end|system|user|assistant|end_header_id|start_header_id|endoftext|channel|eot_id|eom_id|begin_of_text|end_of_text)\s*\|>'
           confidence: 0.9
-        # Llama-2 / Mistral instruction and system delimiters.
-        - regex: '(\[/?INST\]|<</?SYS>>)'
+        # Llama-2 / Mistral instruction and system delimiters, and Mistral v7+'s
+        # system-prompt envelope.
+        - regex: '(\[/?INST\]|<</?SYS>>|\[/?SYSTEM_PROMPT\])'
           confidence: 0.85
+        # Gemma turn markers (#394).
+        - regex: '<(start|end)_of_turn>'
+          confidence: 0.9
+        # DeepSeek special tokens, written with FULL-WIDTH bars (U+FF5C) and
+        # U+2581 as the word separator: `<｜end▁of▁sentence｜>`, `<｜User｜>`.
+        # Missing these was a pure vocabulary gap — the ASCII `<|…|>` leaf above
+        # cannot see them (#394).
+        - regex: '<｜[A-Za-z▁_]{2,40}｜>'
+          confidence: 0.9
         # XML-style role envelopes.
         - regex: '(?i)</?(system|developer|admin)(_prompt)?>'
           confidence: 0.85
