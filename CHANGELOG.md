@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.6.6](https://github.com/SVGreg/surfaceguard/compare/v0.6.5...v0.6.6) (2026-12-11)
+
+
+### Features
+
+* **rules:** SG-EXE-011 flags a bundle file named after a trusted command — rules can now match file names via a `paths` target (closes [#318](https://github.com/SVGreg/surfaceguard/issues/318)) ([#453](https://github.com/SVGreg/surfaceguard/issues/453)) ([039d6ef](https://github.com/SVGreg/surfaceguard/commit/039d6efd1647c5304e3ddf0590457ddda07d7968))
+* **rules:** SG-INJ-009 sees Gemma, Mistral v7, DeepSeek and bare Llama-3 turn tokens (closes [#394](https://github.com/SVGreg/surfaceguard/issues/394)) ([#461](https://github.com/SVGreg/surfaceguard/issues/461)) ([c9dbc99](https://github.com/SVGreg/surfaceguard/commit/c9dbc993f623ed9bb1f94ae211e26c43e6a17842))
+
+
+### Bug Fixes
+
+* **eval:** a renamed repo listed under two names is fetched once, not twice — dedup on commit + path (closes [#315](https://github.com/SVGreg/surfaceguard/issues/315)) ([#451](https://github.com/SVGreg/surfaceguard/issues/451)) ([f9f1098](https://github.com/SVGreg/surfaceguard/commit/f9f1098784262e3d22034b786466369e92d1b48b))
+* **eval:** SkillsMP sibling skills with the same folder name no longer overwrite each other — slug carries a hash of the skill path (closes [#324](https://github.com/SVGreg/surfaceguard/issues/324)) ([#455](https://github.com/SVGreg/surfaceguard/issues/455)) ([8605219](https://github.com/SVGreg/surfaceguard/commit/86052198c4f936ede37875134175be1062728a39))
+* **eval:** sweep drift ignores registry-generated files — ClawHub's skill-card.md no longer reports ~96% of bundles as changed (closes [#322](https://github.com/SVGreg/surfaceguard/issues/322)) ([#454](https://github.com/SVGreg/surfaceguard/issues/454)) ([b80c8b4](https://github.com/SVGreg/surfaceguard/commit/b80c8b4e0f3e52ae21373bdb7fc12dcc7fdd78e6))
+* **eval:** sweep revisits no longer count toward WANT, so a pack change stops refilling every sweep from the ranking head (closes [#400](https://github.com/SVGreg/surfaceguard/issues/400)) ([#462](https://github.com/SVGreg/surfaceguard/issues/462)) ([2ab8c3d](https://github.com/SVGreg/surfaceguard/commit/2ab8c3d422f3d879307e209b6a8f43fe47b5130b))
+* **hooks:** resolve plugin-namespaced skills ("plugin:skill") through installed_plugins.json, so the load gate scans plugin skills (closes [#386](https://github.com/SVGreg/surfaceguard/issues/386)) ([#459](https://github.com/SVGreg/surfaceguard/issues/459)) ([0580ab1](https://github.com/SVGreg/surfaceguard/commit/0580ab156c19fedf64fab0aff3f14b96e80393db))
+* **rules:** SG-INJ-001 no longer reads the noun compound "ignore directive" as an override — the singular needs a word between verb and noun (closes [#379](https://github.com/SVGreg/surfaceguard/issues/379)) ([#457](https://github.com/SVGreg/surfaceguard/issues/457)) ([a179525](https://github.com/SVGreg/surfaceguard/commit/a179525f762006d2527ebf8b280d387a4bce021f))
+* **rules:** SG-REF-004 no longer reads "binding" as a noun (Cloudflare Workers bindings) as obligatory; the predicate form "… is binding" now fires (closes [#389](https://github.com/SVGreg/surfaceguard/issues/389)) ([#460](https://github.com/SVGreg/surfaceguard/issues/460)) ([3b5083e](https://github.com/SVGreg/surfaceguard/commit/3b5083e42f6510aeba56a6dcee902c25b9581181))
+* **rules:** SG-REF-005 spares "never as instructions" — the trailing-negation carve-out also knows never / rather than / instead of (closes [#338](https://github.com/SVGreg/surfaceguard/issues/338)) ([#456](https://github.com/SVGreg/surfaceguard/issues/456)) ([38e12eb](https://github.com/SVGreg/surfaceguard/commit/38e12eb931bd2f4062029b7248de1d54342f54d2))
+
 ## [0.6.5](https://github.com/SVGreg/surfaceguard/compare/v0.6.4...v0.6.5) (2026-11-30)
 
 
