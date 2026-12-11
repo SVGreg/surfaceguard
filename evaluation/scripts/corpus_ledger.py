@@ -40,13 +40,27 @@ Usage:
     corpus_ledger.py stats
     corpus_ledger.py prune
 
-`fetch_skillssh.py` imports `decide()` and `pack_versions()` from here when
-LEDGER_SOURCE is set; nothing consults the ledger unless a sweep asks it to, so
+The three fetchers import `decide()`, `pack_versions()` and the budget helpers
+from here when LEDGER_SOURCE is set; nothing consults the ledger unless a sweep asks it to, so
 building a pinned corpus stays deterministic.
+
+Two budgets, not one (issue #400). The packs move every few days, so rule 1
+fires for nearly every seen bundle; when revisits counted toward a fetcher's
+WANT, a download-ranked source with a stable head re-fetched the same top 150
+every sweep and never reached a new skill (ClawHub, 2026-09-27 and 2026-10-06:
+150 of 150 were pack-moved revisits). So a fetcher now spends three allowances:
+
+  new      not seen before        counts toward WANT, which ends the walk
+  rescore  rule 1 or rule 3       capped at REVISIT_MAX, least recently scanned first
+  drift    rule 2                 uncapped: a moved skill is the security signal
+
+`kind_of()` sorts a decide() reason into one of those, `pick_rescores()` chooses
+which rescore revisits a sweep may spend, and `Budget` keeps the counts.
 
 Env:
     CORPUS_LEDGER  path to the ledger (default .claude/maintenance/corpus-seen.json)
     LEDGER_TTL_DAYS  revisit backstop in days (default 60)
+    REVISIT_MAX  pack-moved / TTL revisits one sweep may spend (default 50; 0 = none)
 """
 import argparse
 import datetime
@@ -61,6 +75,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 LEDGER = pathlib.Path(os.environ.get("CORPUS_LEDGER")
                       or ROOT / ".claude" / "maintenance" / "corpus-seen.json")
 TTL_DAYS = int(os.environ.get("LEDGER_TTL_DAYS", "60"))
+REVISIT_MAX = max(0, int(os.environ.get("REVISIT_MAX", "50")))
 VERSION = 1
 
 # Sources whose bundles are always re-fetched. `orgs` is the regression anchor:
@@ -167,11 +182,18 @@ def decide(key, entry, packs, repo_head=None, ttl_days=TTL_DAYS, source=None):
     Pass repo_head=None to defer the network check: a caller that wants to avoid
     an `ls-remote` for a bundle already condemned by a cheaper rule can call
     twice, once without it and once with.
+
+    When the caller does pass repo_head, a moved repo wins over the cheaper
+    reasons: packs move every few days, so a bundle is almost always "packs
+    moved" as well, and reporting that would file a drift revisit under the
+    capped rescore budget (see kind_of) and could leave it unfetched.
     """
     if source in NEVER_SKIP:
         return True, "regression anchor (never skipped)"
     if not entry:
         return True, "not seen before"
+    if repo_head is not None and entry.get("repo_commit") and repo_head != entry["repo_commit"]:
+        return True, "source repo has new commits"
     age = days_since(entry.get("last_fetched"))
     if age >= ttl_days:
         return True, f"TTL: last seen {age}d ago"
@@ -181,9 +203,90 @@ def decide(key, entry, packs, repo_head=None, ttl_days=TTL_DAYS, source=None):
         return True, "packs moved: " + ", ".join(moved[:3])
     if repo_head is None:
         return False, "deferred"          # caller still owes the ls-remote check
-    if entry.get("repo_commit") and repo_head != entry["repo_commit"]:
-        return True, "source repo has new commits"
     return False, f"unchanged, seen {age}d ago"
+
+
+def kind_of(reason):
+    """Which budget a fetch decided by decide() spends: 'new', 'rescore' or 'drift'.
+
+    An empty reason (a fetcher running without the ledger) is new ground, and so
+    is the regression anchor, which is re-fetched every time by design.
+    """
+    reason = reason or ""
+    if reason.startswith("source repo has new commits"):
+        return "drift"
+    if reason.startswith(("packs moved", "TTL")):
+        return "rescore"
+    return "new"
+
+
+def pick_rescores(led, source, packs, keys=None, cap=None):
+    """The ledger keys whose rescore revisit this sweep may spend.
+
+    `keys` is the sweep's candidate pool in ranking order; leave it None when
+    the pool is not known up front (a paged listing), and every entry of the
+    source in the ledger is a candidate. Of the candidates that decide() would
+    revisit for a rescore reason, the `cap` least recently scanned are chosen,
+    ties broken by ranking order, so successive sweeps rotate through the head
+    instead of re-reading the same top of it.
+    """
+    cap = REVISIT_MAX if cap is None else max(0, cap)
+    if not cap:
+        return set()
+    if keys is None:
+        keys = sorted(k for k, e in led.items() if e.get("source") == source)
+    due, seen = [], set()
+    for rank, key in enumerate(keys):
+        if key in seen:
+            continue
+        seen.add(key)
+        entry = led.get(key)
+        fetch, why = decide(key, entry, packs, repo_head=None, source=source)
+        if fetch and kind_of(why) == "rescore":
+            due.append((entry.get("last_fetched") or "", rank, key))
+    due.sort()
+    return {key for _, _, key in due[:cap]}
+
+
+class Budget:
+    """A sweep's three allowances: WANT new bundles end the walk, rescore
+    revisits are admitted only when pick_rescores() chose them, and drift
+    revisits are always admitted."""
+
+    def __init__(self, want, rescores=(), cap=None):
+        self.want = want
+        self.rescores = set(rescores)
+        self.cap = REVISIT_MAX if cap is None else cap
+        self.counts = {"new": 0, "rescore": 0, "drift": 0}
+        self.capped = 0
+
+    def admits(self, kind, *keys):
+        """True when a candidate of this kind may be fetched. A rescore is
+        admitted when any of `keys` (a bundle can have a legacy key) was picked."""
+        if kind != "rescore":
+            return True
+        if any(k in self.rescores for k in keys):
+            return True
+        self.capped += 1
+        return False
+
+    def took(self, kind):
+        self.counts[kind] += 1
+
+    @property
+    def total(self):
+        return sum(self.counts.values())
+
+    def full(self):
+        return self.counts["new"] >= self.want
+
+    def summary(self):
+        c = self.counts
+        out = (f"{c['new']}/{self.want} new, {c['rescore']} pack-moved/TTL revisits "
+               f"(cap {self.cap}), {c['drift']} drift revisits")
+        if self.capped:
+            out += f", {self.capped} pack-moved/TTL revisits left for a later sweep"
+        return out
 
 
 def bundle_identity(commit, skill_path):
