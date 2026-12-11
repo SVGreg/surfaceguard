@@ -94,6 +94,16 @@ bundle that *is* refetched gets its `drift_hash` (the bundle hash minus files th
 generates, such as ClawHub's `skill-card.md`) compared against the last one,
 which is how drift surfaces.
 
+The three reasons draw on separate budgets (issue #400). `WANT` counts **new**
+bundles only. Pack-moved and TTL revisits are capped by `REVISIT_MAX` (default 50),
+spent on the least recently scanned first, so a sweep rotates through the head of
+the ranking instead of re-reading its top every time. A bundle whose source repo
+gained commits is always revisited, since drift is the security signal. Before the
+split, a pack change (every few days) made every ClawHub sweep spend its whole
+`WANT` on the same top 150 and reach nothing new. A sweep's `[done]` line reports
+the three counts separately; with `WANT=150` it saves up to ~200 bundles plus any
+drift revisits.
+
 A bundle's identity is its **source commit plus its path in the repo**, not the
 listed repo name. A renamed GitHub repo stays listed under its old name too, and the
 redirect makes both names clone the same bytes, so `fetch_skillssh.py` (and

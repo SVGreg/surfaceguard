@@ -213,7 +213,10 @@ that the other corpora lack.
    successive sweeps walk *down* the ranking instead of re-fetching its head. A seen bundle is
    revisited when the **rule packs moved** since it was scanned (the trigger that fires in
    practice), when its **source repo has new commits** (`git ls-remote`, no clone), or when the TTL
-   lapses (`LEDGER_TTL_DAYS`, default 60). `orgs` is exempt — the regression anchor is re-scanned
+   lapses (`LEDGER_TTL_DAYS`, default 60). `WANT` counts only new bundles: pack-moved/TTL revisits
+   spend a separate `REVISIT_MAX` cap (default 50, least recently scanned first) and repo-moved
+   revisits are uncapped, or a pack change refills the sweep from the ranking head (issue #400).
+   `orgs` is exempt — the regression anchor is re-scanned
    every time. `record` also stores each bundle's `content_hash` (via `guard --no-scan`) and reports
    **drift**: a widely-installed skill whose publisher-authored files changed since the last sweep,
    and whether its verdict changed with them. Drift compares a separate `drift_hash` that leaves out

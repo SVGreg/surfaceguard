@@ -18,6 +18,10 @@ Env:
                 bundles already seen — see corpus_ledger.py. ClawHub bundles have
                 no source repo to ls-remote, so a seen bundle is revisited only
                 when the rule packs moved or the TTL lapsed.
+  REVISIT_MAX   how many of those revisits one sweep may spend, least recently
+                scanned first (default 50). They no longer count toward WANT:
+                when they did, every pack change made the sweep re-fetch the
+                same top 150 and stop (issue #400).
 
 OUTROOT and LEDGER_SOURCE were silently ignored before #321: a sweep that
 followed sg-corpus-sweep §2 verbatim wrote 150 third-party bundles into the
@@ -140,10 +144,19 @@ def main():
     print(f"[*] ranking {pool} skills by downloads; want {WANT} new "
           f"(skipping {len(skip)} already loaded) -> {OUT_DIR}", flush=True)
     ranked = ranked_slugs(pool)
+    rescores = ()
+    if led is not None:
+        rescores = corpus_ledger.pick_rescores(
+            led, LEDGER_SOURCE, packs,
+            keys=[f"{LEDGER_SOURCE}/{slug}" for slug, _ in ranked if slug not in skip])
+        print(f"[*] revisit budget: {len(rescores)} pack-moved/TTL revisits "
+              f"(REVISIT_MAX={corpus_ledger.REVISIT_MAX}), least recently scanned first",
+              flush=True)
+    budget = corpus_ledger.Budget(WANT, rescores)
     manifest = []
-    ok = skipped = 0
+    skipped = 0
     for i, (slug, dl) in enumerate(ranked, 1):
-        if ok >= WANT:
+        if budget.full():
             break
         if slug in skip:
             continue
@@ -151,10 +164,13 @@ def main():
         if led is not None:
             # No source repo to ls-remote, so "deferred" (seen, packs unchanged,
             # within TTL) is final here: the bundle is skipped.
-            fetch, why = corpus_ledger.decide(f"{LEDGER_SOURCE}/{slug}", led.get(f"{LEDGER_SOURCE}/{slug}"),
+            key = f"{LEDGER_SOURCE}/{slug}"
+            fetch, why = corpus_ledger.decide(key, led.get(key),
                                               packs, repo_head=None, source=LEDGER_SOURCE)
             if not fetch:
                 skipped += 1
+                continue
+            if not budget.admits(corpus_ledger.kind_of(why), key):
                 continue
         owner = resolve_owner(slug)
         if not owner:
@@ -169,7 +185,7 @@ def main():
         if not got:
             print(f"[{i:>2}] {slug:<32} SKIP (no SKILL.md)")
             continue
-        ok += 1
+        budget.took(corpus_ledger.kind_of(why))
         manifest.append({"slug": slug, "owner": owner, "downloads": dl,
                          "ref": f"@{owner}/{slug}", "dir": f"{OUT_NAME}/{slug}"})
         print(f"[{i:>2}] {slug:<32} OK  @{owner}  ({dl:,} downloads)"
@@ -178,7 +194,8 @@ def main():
     with open(os.path.join(OUT_DIR, "_manifest.json"), "w") as f:
         json.dump(manifest, f, indent=2)
     tail = f", {skipped} skipped as already-seen-and-unchanged" if LEDGER_SOURCE else ""
-    print(f"\n[done] {ok}/{len(ranked)} bundles saved{tail} -> {OUT_DIR}")
+    print(f"\n[done] {budget.total}/{len(ranked)} bundles saved ({budget.summary()}){tail} "
+          f"-> {OUT_DIR}")
     if LEDGER_SOURCE:
         print("[*] record the results afterwards: "
               f"corpus_ledger.py record --source {LEDGER_SOURCE} --raw-dir <RAW_DIR> "

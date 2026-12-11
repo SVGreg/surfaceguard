@@ -30,11 +30,14 @@ Safety (this fetches third-party content that may be hostile):
   - only directories that actually contain a SKILL.md are kept
 
 Env:
-  WANT        how many skills to keep          (default 200)
+  WANT        how many NEW skills to keep      (default 200)
   MAX_PER_REPO  cap of skills taken from any one repo (default 5; 0 = no cap)
   LEDGER_SOURCE when set (e.g. "skillssh"), consult the sweep ledger and skip
                 bundles already seen — see corpus_ledger.py. Unset by default,
                 so building a pinned corpus stays deterministic.
+  REVISIT_MAX   pack-moved / TTL revisits one sweep may spend, least recently
+                scanned first (default 50). WANT counts new skills only, and a
+                skill whose repo moved is always revisited (issue #400).
   OUTROOT     root the corpus dir lives under  (default evaluation/)
   OUTDIR      corpus dir name under OUTROOT    (default skillssh)
   SKIP_DIRS   comma-separated corpus dirs whose slugs are already loaded
@@ -235,23 +238,35 @@ def main():
               f"{sum(1 for k in led if k.startswith(LEDGER_SOURCE + '/'))} from this source",
               flush=True)
 
-    manifest, ok, skipped = [], 0, 0
+    rescores = ()
+    if led is not None:
+        rescores = corpus_ledger.pick_rescores(
+            led, LEDGER_SOURCE, packs,
+            keys=[f"{LEDGER_SOURCE}/{slug_for(sid)}"
+                  for entries in by_repo.values() for sid, _, _ in entries])
+        print(f"[*] revisit budget: {len(rescores)} pack-moved/TTL revisits "
+              f"(REVISIT_MAX={corpus_ledger.REVISIT_MAX}), least recently scanned first",
+              flush=True)
+    budget = corpus_ledger.Budget(WANT, rescores)
+    manifest, skipped = [], 0
     tmp = tempfile.mkdtemp(prefix="sg-skillssh-")
     try:
         for repo, entries in by_repo.items():
-            if ok >= WANT:
+            if budget.full():
                 break
 
             # Ledger pass, cheapest first. Everything decidable without the
             # network is decided here; `ls-remote` runs once per repo, and only
-            # if some bundle in it is still undecided.
+            # if some bundle in it is still undecided. A rescore revisit the
+            # budget did not pick is undecided too: if its repo moved, it is a
+            # drift revisit, and those are never capped.
             if led is not None:
                 pending, head_needed = [], False
                 for sid, skill_id, installs in entries:
                     key = f"{LEDGER_SOURCE}/{slug_for(sid)}"
                     fetch, why = corpus_ledger.decide(key, led.get(key), packs,
                                                       repo_head=None, source=LEDGER_SOURCE)
-                    if fetch:
+                    if fetch and (corpus_ledger.kind_of(why) != "rescore" or key in rescores):
                         pending.append((sid, skill_id, installs, why))
                     else:
                         head_needed = True
@@ -266,10 +281,10 @@ def main():
                         key = f"{LEDGER_SOURCE}/{slug_for(sid)}"
                         fetch, why = corpus_ledger.decide(key, led.get(key), packs,
                                                           repo_head=head, source=LEDGER_SOURCE)
-                        if fetch:
-                            resolved.append((sid, skill_id, installs, why))
-                        else:
+                        if not fetch:
                             skipped += 1
+                        elif budget.admits(corpus_ledger.kind_of(why), key):
+                            resolved.append((sid, skill_id, installs, why))
                     pending = resolved
                 if not pending:
                     continue                     # whole repo already seen and unchanged
@@ -284,7 +299,7 @@ def main():
                 continue
             sha = head_sha(repo_dir)
             for sid, skill_id, installs in entries:
-                if ok >= WANT:
+                if budget.full():
                     break
                 slug = slug_for(sid)
                 if slug in skip:
@@ -304,7 +319,7 @@ def main():
                 if not copy_bundle(bundle, dest):
                     print(f"    - {sid:<50} SKIP (over caps / no SKILL.md)")
                     continue
-                ok += 1
+                budget.took(corpus_ledger.kind_of(reasons.get(sid)))
                 if ident:
                     taken[ident] = slug
                 manifest.append({
@@ -319,7 +334,7 @@ def main():
                     "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 })
                 note = f"  [{reasons[sid]}]" if reasons.get(sid) else ""
-                print(f"[{ok:>3}] {sid:<50} OK  ({installs:,} installs){note}")
+                print(f"[{budget.total:>3}] {sid:<50} OK  ({installs:,} installs){note}")
             shutil.rmtree(repo_dir, ignore_errors=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -328,7 +343,7 @@ def main():
         json.dump(manifest, f, indent=2)
     tail = f", {skipped} skipped as already-seen-and-unchanged" if LEDGER_SOURCE else ""
     tail += f", {dupes} skipped as duplicates of another listed repo" if dupes else ""
-    print(f"\n[done] {ok} bundles saved{tail} -> {OUT_DIR}")
+    print(f"\n[done] {budget.total} bundles saved ({budget.summary()}){tail} -> {OUT_DIR}")
     if LEDGER_SOURCE:
         print("[*] record the results afterwards: "
               f"corpus_ledger.py record --source {LEDGER_SOURCE} --raw-dir <RAW_DIR> "

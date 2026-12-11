@@ -38,6 +38,8 @@ jobs:
       # only by hand until #386 added plugin resolution.
       - name: hook tests
         run: python3 -m unittest discover -s hooks/tests
+      - name: evaluation script tests
+        run: python3 -m unittest discover -s evaluation/tests
 
       - name: smoke test (exit-code contract)
         run: |

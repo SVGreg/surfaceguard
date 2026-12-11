@@ -21,6 +21,11 @@ Env:
                 bundles already seen and unchanged — packs moved, source repo has
                 new commits (one `git ls-remote` per repo), or TTL lapsed.
                 OUTROOT and LEDGER_SOURCE were silently ignored before #321.
+  REVISIT_MAX   pack-moved / TTL revisits one sweep may spend (default 50). WANT
+                counts new skills only; a skill whose repo moved is always
+                revisited (issue #400). The listing is paged and its order moves,
+                so the revisits are picked from the whole ledger for this source,
+                least recently scanned first; one not re-listed this run goes unused.
   SKIP_DIRS     comma-separated corpus dirs whose skills to skip (dedup)
   MAX_PER_REPO  cap of skills taken from any one GitHub repo   (default 5)
   SORT          SkillsMP sort key                              (default recent)
@@ -186,8 +191,9 @@ def load_skip():
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     skip = load_skip()
-    manifest, ok, per_repo, page, skipped = [], 0, {}, 1, 0
+    manifest, per_repo, page, skipped = [], {}, 1, 0
     led = packs = None
+    rescores = ()
     heads = {}  # repo -> HEAD sha, one `git ls-remote` per repo per run
     # A renamed repo stays listed under its old name too (issue #315). The commit
     # is only known with the ledger on — that is when `ls-remote` runs — so the
@@ -200,9 +206,14 @@ def main():
         print(f"[*] ledger: {len(led)} skills known, "
               f"{sum(1 for k in led if k.startswith(LEDGER_SOURCE + '/'))} from this source",
               flush=True)
+        rescores = corpus_ledger.pick_rescores(led, LEDGER_SOURCE, packs)
+        print(f"[*] revisit budget: {len(rescores)} pack-moved/TTL revisits "
+              f"(REVISIT_MAX={corpus_ledger.REVISIT_MAX}), least recently scanned first",
+              flush=True)
+    budget = corpus_ledger.Budget(WANT, rescores)
     print(f"[*] fetching {WANT} new SkillsMP skills (sort={SORT}, max {MAX_PER_REPO}/repo, "
           f"skipping {len(skip)} already-loaded) -> {OUT_DIR}", flush=True)
-    while ok < WANT and page <= 200:
+    while not budget.full() and page <= 200:
         try:
             d = api_page(page)
         except Exception as e:
@@ -217,7 +228,7 @@ def main():
         if not skills:
             break
         for s in skills:
-            if ok >= WANT:
+            if budget.full():
                 break
             r = s.get("route") or {}
             owner, repo = r.get("ownerSlug"), r.get("repoSlug")
@@ -241,11 +252,15 @@ def main():
                     heads[repo_key] = corpus_ledger.repo_head(repo_key)
                 key = f"{LEDGER_SOURCE}/{slug}"
                 entry = ledger_entry(led, key, f"{LEDGER_SOURCE}/{legacy}", skill_path)
-                fetch, _ = corpus_ledger.decide(key, entry, packs,
-                                                repo_head=heads[repo_key], source=LEDGER_SOURCE)
+                fetch, why = corpus_ledger.decide(key, entry, packs,
+                                                  repo_head=heads[repo_key], source=LEDGER_SOURCE)
                 if not fetch:
                     skipped += 1
                     continue
+                if not budget.admits(corpus_ledger.kind_of(why), key, f"{LEDGER_SOURCE}/{legacy}"):
+                    continue
+            else:
+                why = ""
             ident = corpus_ledger.bundle_identity(heads.get(repo_key), skill_path)
             twin = (taken.get(ident) or known.get(ident)) if ident else None
             if twin and twin.rsplit("/", 1)[-1] != slug:
@@ -267,7 +282,7 @@ def main():
             n = download_dir(owner, repo, branch, skill_dir, dest)
             if n == 0 or not os.path.exists(os.path.join(dest, "SKILL.md")):
                 continue
-            ok += 1
+            budget.took(corpus_ledger.kind_of(why))
             if ident:
                 taken[ident] = slug
             per_repo[repo_key] = per_repo.get(repo_key, 0) + 1
@@ -280,7 +295,7 @@ def main():
             # 150-bundle run takes tens of minutes. Without flushing, the
             # progress lines sit in the buffer and the run looks hung — which
             # is exactly how the 2026-09-15 breakage first presented.
-            print(f"[{ok:>3}] {slug:<48} ({n} files, {s.get('stars')}★)", flush=True)
+            print(f"[{budget.total:>3}] {slug:<48} ({n} files, {s.get('stars')}★)", flush=True)
             time.sleep(0.1)
         page += 1
     with open(os.path.join(OUT_DIR, "_manifest.json"), "w") as f:
@@ -288,7 +303,7 @@ def main():
     tail = f", {skipped} skipped as already-seen-and-unchanged" if LEDGER_SOURCE else ""
     tail += f", {dupes} skipped as duplicates of another listed repo" if dupes else ""
     tail += f", {collisions} REFUSED: bundle directory already existed" if collisions else ""
-    print(f"\n[done] {ok} bundles saved{tail} -> {OUT_DIR}")
+    print(f"\n[done] {budget.total} bundles saved ({budget.summary()}){tail} -> {OUT_DIR}")
     if LEDGER_SOURCE:
         print("[*] record the results afterwards: "
               f"corpus_ledger.py record --source {LEDGER_SOURCE} --raw-dir <RAW_DIR> "
@@ -297,7 +312,7 @@ def main():
     # here let the 2026-09-15 cycle's `limit=50` breakage read as "[done] 0
     # bundles saved" and flow straight into run_scans.sh, which then had nothing
     # to scan and also succeeded.
-    if ok == 0:
+    if budget.total == 0:
         raise SystemExit("[fatal] no bundles fetched — the listing contract or the filters moved")
 
 
