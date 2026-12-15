@@ -466,13 +466,38 @@ func inSpans(spans [][2]int, idx int) bool {
 	return false
 }
 
+// isEmojiBase reports whether r can be an element of an emoji ZWJ sequence: the
+// supplementary pictograph blocks (which include the skin-tone modifiers), the
+// BMP Miscellaneous Symbols and Dingbats, and the few BMP emoji outside those
+// blocks that appear in RGI ZWJ sequences — U+2B1B black square (black cat,
+// black bird) and U+2194/U+2195 arrows (head shaking) — plus their siblings
+// U+2B1C, U+2B50, U+2B55, U+00A9, U+00AE, U+203C, U+2049 (issue #464).
 func isEmojiBase(r rune) bool {
+	switch r {
+	case 0x00A9, 0x00AE, 0x203C, 0x2049, 0x2194, 0x2195,
+		0x2B1B, 0x2B1C, 0x2B50, 0x2B55:
+		return true
+	}
 	return (r >= 0x1F000 && r <= 0x1FAFF) || (r >= 0x2600 && r <= 0x27BF)
 }
 
+// isEmojiZWJ reports whether the U+200D at off joins two emoji. An element of a
+// ZWJ sequence may carry a trailing emoji-presentation selector (U+FE0F), and
+// most RGI sequences built on a BMP symbol do (heart on fire, rainbow flag,
+// woman running: U+2764 U+FE0F U+200D U+1F525, …), so the
+// left-hand walk steps over variation selectors before testing the base. The
+// right-hand element starts with its base, never a selector, so a ZWJ followed
+// by U+FE0F is not a sequence and still fires.
 func isEmojiZWJ(text string, off int) bool {
-	// crude but safe: ZWJ flanked by emoji bases.
-	prev, next := prevRune(text, off), nextRune(text, off+len("\u200D"))
+	left := off
+	for left > 0 {
+		r, n := utf8.DecodeLastRuneInString(text[:left])
+		if r != '\uFE0F' && r != '\uFE0E' {
+			break
+		}
+		left -= n
+	}
+	prev, next := prevRune(text, left), nextRune(text, off+len("\u200D"))
 	return isEmojiBase(prev) && isEmojiBase(next)
 }
 
