@@ -403,6 +403,69 @@ class TestPluginResolution(unittest.TestCase):
         self._write_installed()
         self.assertEqual(self.resolve("demo:hello"), os.path.join(self.live, "skills", "hello"))
 
+    # --- synced plugins (issue #458) ---
+
+    def _synced(self, sid, plugin, skills, manifest=True, listed=None):
+        sdir = os.path.join(self.root, "synced", sid)
+        for name in skills:
+            self._skill(os.path.join(sdir, plugin), name)
+        if manifest is True:
+            names = [plugin] if listed is None else listed
+            with open(os.path.join(sdir, "manifest.json"), "w") as fh:
+                json.dump({"lastUpdated": 1, "plugins": [{"name": n, "installationPreference": "available"}
+                                                         for n in names]}, fh)
+        elif isinstance(manifest, str):
+            with open(os.path.join(sdir, "manifest.json"), "w") as fh:
+                fh.write(manifest)
+        return os.path.join(sdir, plugin, "skills")
+
+    def test_synced_plugin_resolves_through_its_manifest(self):
+        skills = self._synced("org_1-a", "sync-only", ["scan"])
+        self.assertEqual(self.resolve("sync-only:scan"), os.path.join(skills, "scan"))
+        self.assertIsNone(self.resolve("sync-only:nope"))
+
+    def test_synced_plugin_not_in_manifest_is_not_live(self):
+        self._synced("org_1-a", "dropped", ["scan"], listed=["something-else"])
+        self.assertIsNone(self.resolve("dropped:scan"))
+
+    def test_synced_without_readable_manifest_falls_back_to_the_dir(self):
+        skills = self._synced("org_1-a", "nomani", ["scan"], manifest=False)
+        self.assertEqual(self.resolve("nomani:scan"), os.path.join(skills, "scan"))
+        skills = self._synced("org_1-b", "broken", ["scan"], manifest="{not json")
+        self.assertEqual(self.resolve("broken:scan"), os.path.join(skills, "scan"))
+
+    def test_two_sync_dirs_with_different_bundles_are_ambiguous(self):
+        self._synced("org_1-a", "twice", ["scan"])
+        self._synced("org_2-b", "twice", ["scan"])
+        self.assertIsNone(self.resolve("twice:scan"))
+
+    def test_installed_and_synced_copy_of_one_bundle_is_not_ambiguous(self):
+        # installed_plugins.json points into the sync dir: one bundle, two routes.
+        sdir = os.path.join(self.root, "synced", "org_1-a")
+        self.installed["same@mkt"] = [{"scope": "user", "installPath": os.path.join(sdir, "same")}]
+        self._write_installed()
+        skills = self._synced("org_1-a", "same", ["scan"])
+        self.assertEqual(self.resolve("same:scan"), os.path.join(sdir, "same", "skills", "scan"))
+
+    def test_installed_and_synced_different_bundles_are_ambiguous(self):
+        self._synced("org_1-a", "demo", ["hello"])
+        self.assertIsNone(self.resolve("demo:hello"))
+
+    def test_symlinked_sync_or_plugin_dir_is_refused(self):
+        real = os.path.join(self.tmp, "elsewhere")
+        self._skill(os.path.join(real, "linked"), "scan")
+        with open(os.path.join(real, "manifest.json"), "w") as fh:
+            json.dump({"plugins": [{"name": "linked"}]}, fh)
+        os.makedirs(os.path.join(self.root, "synced"))
+        os.symlink(real, os.path.join(self.root, "synced", "evil"))
+        self.assertIsNone(self.resolve("linked:scan"))
+        sdir = os.path.join(self.root, "synced", "org_1-a")
+        os.makedirs(sdir)
+        os.symlink(os.path.join(real, "linked"), os.path.join(sdir, "linked"))
+        with open(os.path.join(sdir, "manifest.json"), "w") as fh:
+            json.dump({"plugins": [{"name": "linked"}]}, fh)
+        self.assertIsNone(self.resolve("linked:scan"))
+
     def test_project_install_for_another_project_is_skipped(self):
         self.installed["demo@mkt"][0].update(scope="project", projectPath=os.path.join(self.tmp, "elsewhere"))
         self._write_installed()

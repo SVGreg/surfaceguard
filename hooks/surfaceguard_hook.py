@@ -377,7 +377,9 @@ def resolve_plugin_bundle(skill: str, plugin_roots: List[str]) -> Optional[str]:
     as `"<plugin>@<marketplace>": [{"installPath": ...}, ...]`, and loads the
     skill from `<installPath>/skills/<skill>/SKILL.md`. That file — not a glob
     over the cache — is the authority: the cache keeps superseded versions and
-    the marketplaces dir holds catalog copies that are not what loads.
+    the marketplaces dir holds catalog copies that are not what loads. Plugins
+    delivered by sync are not in that file; `_synced_candidates` finds them
+    through each sync dir's own manifest (issue #458).
 
     Both halves of the name are untrusted (they come from the model's tool
     call) and must each be a single path component. Two installs that resolve
@@ -416,11 +418,55 @@ def resolve_plugin_bundle(skill: str, plugin_roots: List[str]) -> Optional[str]:
                 where = inst.get("projectPath")
                 if isinstance(where, str) and where and os.path.realpath(expand(where)) != project:
                     continue
-                cand = os.path.join(expand(path), "skills", name)
-                if os.path.isfile(os.path.join(cand, "SKILL.md")) and \
-                        all(os.path.realpath(cand) != os.path.realpath(f) for f in found):
-                    found.append(cand)
+                _add_candidate(found, os.path.join(expand(path), "skills", name))
+        for cand in _synced_candidates(expand(root), plugin, name):
+            _add_candidate(found, cand)
     return found[0] if len(found) == 1 else None
+
+
+def _add_candidate(found: List[str], cand: str) -> None:
+    """Keep `cand` if it is a bundle not already found under another path."""
+    if os.path.isfile(os.path.join(cand, "SKILL.md")) and \
+            all(os.path.realpath(cand) != os.path.realpath(f) for f in found):
+        found.append(cand)
+
+
+def _synced_candidates(root: str, plugin: str, name: str) -> List[str]:
+    """Bundles for `plugin:name` among plugins delivered by sync (issue #458).
+
+    Synced plugins live at `<root>/synced/<sync-id>/<plugin>/` and are not in
+    installed_plugins.json. Each sync dir's `manifest.json` lists the plugins it
+    delivers (`plugins: [{"name": ...}]`), so a copy counts only when its sync
+    dir lists it. A sync dir with no readable manifest falls back to the
+    directory itself; the caller's ambiguity rule still applies across every
+    candidate. Sync ids and plugin dirs must be plain, non-symlink directories.
+    """
+    synced = os.path.join(root, "synced")
+    try:
+        if os.path.islink(synced):
+            return []
+        ids = sorted(os.listdir(synced))
+    except OSError:
+        return []
+    out: List[str] = []
+    for sid in ids:
+        sdir = os.path.join(synced, sid)
+        pdir = os.path.join(sdir, plugin)
+        if not _is_plain_name(sid) or os.path.islink(sdir) or os.path.islink(pdir) \
+                or not os.path.isdir(pdir):
+            continue
+        try:
+            with open(os.path.join(sdir, "manifest.json"), encoding="utf-8") as fh:
+                manifest = json.load(fh)
+        except (OSError, ValueError):
+            manifest = None  # no authority: fall back to the directory
+        if manifest is not None:
+            listed = manifest.get("plugins") if isinstance(manifest, dict) else None
+            if not isinstance(listed, list) or not any(
+                    isinstance(e, dict) and e.get("name") == plugin for e in listed):
+                continue
+        out.append(os.path.join(pdir, "skills", name))
+    return out
 
 
 def _is_plain_name(skill: str) -> bool:
