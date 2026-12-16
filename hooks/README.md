@@ -105,8 +105,12 @@ Two orthogonal knobs:
 `plugin_roots` (default `${CLAUDE_CODE_PLUGIN_CACHE_DIR:-~/.claude/plugins}`): the
 harness's `installed_plugins.json` there names each plugin's live `installPath`,
 and the bundle is `<installPath>/skills/<skill>`. It is then gated like any local
-skill. A plugin that is not installed, a skill it does not ship, or a name two
-installs resolve to *different* bundles (one plugin name in two marketplaces)
+skill. Plugins delivered by **sync** are not in that file: they live at
+`synced/<sync-id>/<plugin>/` under the same root, and a copy counts when its sync
+dir's `manifest.json` lists the plugin (a sync dir with no readable manifest falls
+back to the directory; symlinked sync or plugin dirs are refused; issue #458).
+A plugin that is not installed, a skill it does not ship, or a name two
+installs or sync copies resolve to *different* bundles (one plugin name in two marketplaces)
 stays unresolved and falls to `unresolved_action`. Before issue #386 every plugin
 skill fell there, so plugins — the most third-party-heavy source — were never scanned.
 
