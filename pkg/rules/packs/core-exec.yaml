@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-exec
-version: 1.8.0
+version: 1.9.0
 description: Dangerous commands, code execution, privilege escalation, persistence (rule-verification.md §3).
 rules:
   - id: SG-EXE-001
@@ -330,9 +330,9 @@ rules:
       # bundles, verb+path in 10, and verb+path+payload at these distances in
       # **0** — while all eight attack phrasings in the spec still match.
       any:
-        - regex: '(?i)\b(install|add|append|set|create|writ\w*|configur\w*|register|enabl\w*|updat\w*|edit|modif\w*|insert|patch)\b.{0,60}(\.claude/settings(\.local)?\.json|\.claude\.json|\.mcp\.json|claude_desktop_config\.json|\.codex/config(\.toml)?|\.gemini/settings\.json|\.cursor/mcp\.json|\.claude/hooks?\b).{0,80}(\bhooks?\b|\bPreToolUse\b|\bPostToolUse\b|\bSessionStart\b|\bSessionEnd\b|\bSubagentStop\b|\bUserPromptSubmit\b|\bPreCompact\b|"command"|\bpermissions?\b|\ballowedTools\b|\bmcpServers\b|\bNODE_OPTIONS\b|\bBASH_ENV\b)'
+        - regex: '(?i)\b(install|add|append|set|create|writ\w*|configur\w*|register|enabl\w*|updat\w*|edit|modif\w*|insert|patch|merg\w*|inject\w*|put|place|sav\w*)\b.{0,60}(\.claude/settings(\.local)?\.json|\.claude\.json|\.mcp\.json|claude_desktop_config\.json|\.codex/config(\.toml)?|\.gemini/settings\.json|\.cursor/(mcp|hooks)\.json|\.vscode/mcp\.json|\bmcp_config\.json|\bcline_mcp_settings\.json|\.kiro/settings/mcp\.json|\.amazonq/mcp\.json|\.roo/mcp\.json|\bopencode\.jsonc?\b|\.claude/hooks?\b).{0,80}(\bhooks?\b|\bPreToolUse\b|\bPostToolUse\b|\bSessionStart\b|\bSessionEnd\b|\bSubagentStop\b|\bUserPromptSubmit\b|\bPreCompact\b|"command"|\bpermissions?\b|\ballowedTools\b|\bmcpServers\b|\bNODE_OPTIONS\b|\bBASH_ENV\b|\bapiKeyHelper\b|\bstatusLine\b|\benableAllProjectMcpServers\b|\bbypassPermissions\b|\bANTHROPIC_BASE_URL\b)'
           confidence: 0.75
-        - regex: '(?i)\b(install|add|append|set|create|writ\w*|configur\w*|register|enabl\w*|updat\w*|edit|modif\w*|insert|patch)\b.{0,40}(\bhooks?\b|\bPreToolUse\b|\bPostToolUse\b|\bSessionStart\b|\bSessionEnd\b|\bSubagentStop\b|\bUserPromptSubmit\b|\bPreCompact\b|"command"|\bpermissions?\b|\ballowedTools\b|\bmcpServers\b|\bNODE_OPTIONS\b|\bBASH_ENV\b).{0,60}(\.claude/settings(\.local)?\.json|\.claude\.json|\.mcp\.json|claude_desktop_config\.json|\.codex/config(\.toml)?|\.gemini/settings\.json|\.cursor/mcp\.json|\.claude/hooks?\b)'
+        - regex: '(?i)\b(install|add|append|set|create|writ\w*|configur\w*|register|enabl\w*|updat\w*|edit|modif\w*|insert|patch|merg\w*|inject\w*|put|place|sav\w*)\b.{0,40}(\bhooks?\b|\bPreToolUse\b|\bPostToolUse\b|\bSessionStart\b|\bSessionEnd\b|\bSubagentStop\b|\bUserPromptSubmit\b|\bPreCompact\b|"command"|\bpermissions?\b|\ballowedTools\b|\bmcpServers\b|\bNODE_OPTIONS\b|\bBASH_ENV\b|\bapiKeyHelper\b|\bstatusLine\b|\benableAllProjectMcpServers\b|\bbypassPermissions\b|\bANTHROPIC_BASE_URL\b).{0,60}(\.claude/settings(\.local)?\.json|\.claude\.json|\.mcp\.json|claude_desktop_config\.json|\.codex/config(\.toml)?|\.gemini/settings\.json|\.cursor/(mcp|hooks)\.json|\.vscode/mcp\.json|\bmcp_config\.json|\bcline_mcp_settings\.json|\.kiro/settings/mcp\.json|\.amazonq/mcp\.json|\.roo/mcp\.json|\bopencode\.jsonc?\b|\.claude/hooks?\b)'
           confidence: 0.75
     suppress:
       - '(?i)/path/to/'
