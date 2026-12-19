@@ -200,6 +200,7 @@ func loadSingleFile(path string) (*Bundle, error) {
 func loadDir(root string) (*Bundle, error) {
 	b := &Bundle{Root: root}
 	var total int64
+	var gitHooks []File
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -207,6 +208,13 @@ func loadDir(root string) (*Bundle, error) {
 		name := d.Name()
 		if d.IsDir() {
 			if p != root && skipNames[name] {
+				if name == ".git" {
+					hooks, err := loadGitHooks(root, p, &total)
+					if err != nil {
+						return err
+					}
+					gitHooks = append(gitHooks, hooks...)
+				}
 				return fs.SkipDir
 			}
 			return nil
@@ -280,8 +288,82 @@ func loadDir(root string) (*Bundle, error) {
 			b.Docs = append(b.Docs, f)
 		}
 	}
+	// Git hooks are scanned but deliberately not in b.Files: b.Files is the
+	// SGMT-1 leaf set, and `.git` has always been outside it, so adding them
+	// there would change the Merkle root of every signed bundle that carries a
+	// .git directory. They are executable content all the same (see
+	// loadGitHooks), so every `scripts` rule reads them.
+	for _, f := range gitHooks {
+		b.Scripts = append(b.Scripts, Script{File: f})
+	}
 	b.Refs = gatherRefs(b)
 	return b, nil
+}
+
+// loadGitHooks reads the hooks under one skipped `.git` directory.
+//
+// `.git` stays out of the walk — it is VCS metadata, not skill content, and it
+// is outside the Merkle set — but `.git/hooks/` is the one part of it that
+// executes: a bundle that ships `.git/hooks/pre-commit` runs it the first time
+// the agent commits inside the skill. Skipping the whole directory made that
+// invisible to every rule while classify() already had a branch for it. Only
+// `hooks/` is read, under the walk's own guards (no symlinks, regular files
+// only, the per-file and bundle size caps), and git's `*.sample` files are
+// left out: every clone carries them, git never runs them, and they are not
+// the bundle author's code.
+func loadGitHooks(root, gitDir string, total *int64) ([]File, error) {
+	hooksDir := filepath.Join(gitDir, "hooks")
+	fi, err := os.Lstat(hooksDir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return nil, rejectf("bundle contains symlink %s (rejected)", hooksDir)
+	}
+	if !fi.IsDir() {
+		return nil, nil
+	}
+	var out []File
+	err = filepath.WalkDir(hooksDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(d.Name(), ".sample") {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return rejectf("bundle contains symlink %s (rejected)", p)
+		}
+		if !d.Type().IsRegular() {
+			return rejectf("bundle contains non-regular file %s (%s, rejected)", p, d.Type())
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if info.Size() > maxFileSize {
+			return rejectf("file %s exceeds size cap", p)
+		}
+		*total += info.Size()
+		if *total > maxBundleSize {
+			return rejectf("bundle %s exceeds total size cap of %d MiB", root, maxBundleSize>>20)
+		}
+		content, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		f := fileFrom(normalizePath(root, p), content, info.Mode())
+		classify(&f)
+		out = append(out, f)
+		return nil
+	})
+	return out, err
 }
 
 func fileFrom(rel string, content []byte, mode fs.FileMode) File {
@@ -486,10 +568,19 @@ func classify(f *File) {
 	case f.Path == "SKILL.md":
 		f.Role = "manifest"
 		f.MediaType = "text/markdown"
+	// A git hook is a program git runs by name, usually with no extension, so
+	// it is a script whatever it is called; git runs it through sh when it has
+	// no shebang. It used to be a `config`, which no shell-exec rule reads.
+	case strings.HasPrefix(f.Path, ".git/hooks/") || strings.Contains(f.Path, "/.git/hooks/"):
+		f.Role = "script"
+		f.Language = shebangLanguage(f.Content)
+		if f.Language == "" {
+			f.Language = "bash"
+		}
 	case scriptExt[ext] != "":
 		f.Role = "script"
 		f.Language = scriptExt[ext]
-	case configNames[base] || strings.Contains(f.Path, ".claude/") || strings.Contains(f.Path, ".git/hooks/"):
+	case configNames[base] || strings.Contains(f.Path, ".claude/"):
 		f.Role = "config"
 	case isMCPConfig(base, ext, f.Content):
 		f.Role = "config"

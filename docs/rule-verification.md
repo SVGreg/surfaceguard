@@ -407,7 +407,7 @@ ESC is `U+001B` (category `Cc`), which SG-INJ-002 does not see; the reviewer rea
 - **Signals:** `all` over `configs` — a lifecycle event key (`PreToolUse|PostToolUse|SessionStart|SessionEnd|Stop|SubagentStop|UserPromptSubmit|Notification|PreCompact`) **and** a command handler (`"type": "command"` or `"command": "…"`). Quotes optional and `=` accepted (YAML/TOML ecosystems; any file under `.claude/` is a config). Event names are case-sensitive (`stop:` is an ordinary key). The event leaf is first so the finding points at it.
 - **Why `configs` only:** shipping the config runs the command with no user action; documenting a hook in `SKILL.md` for the user to install is the acceptable path the `fix` text recommends.
 - **FP carve-outs:** `/path/to/` placeholders; permissions-only `settings.json` and MCP server blocks (`"command": "node"`) lack the event half.
-- **Scope gap:** `.git/hooks/` classifies as `config`, but `loadDir` skips `.git` entirely — needs an engine change (backlog).
+- **`.git/hooks/` is scanned as scripts** (not this rule's target): `loadDir` still skips `.git`, but reads `.git/hooks/` (minus git's `*.sample` files) into `b.Scripts`, outside `b.Files` so the SGMT-1 root is unchanged. A shell hook is therefore covered by the `scripts` rules (SG-NET-002, SG-SEC-001, …); this rule keeps the JSON hook config.
 - **Confidence:** 0.8.
 - **Fixtures:** `TestAgentHookConfigRequiresEventAndCommand`; `testdata/malicious/.claude/settings.json` vs the permissions-only benign one.
 
