@@ -417,7 +417,7 @@ This section is the interop contract. Independent implementations (per-language 
 
 ### 7.1 Bundle canonicalization & Merkle tree (`SGMT-1`)
 
-**File set.** All regular files under the bundle root, **excluding**: the detached attestation (`*.skillsig`), `.git/`, `.DS_Store`, `Thumbs.db`, and paths matched by an optional `.surfaceguardignore` (which, if present, is itself **included** in the file set). Symlinks MUST be rejected (error, not skipped). Empty file set is invalid.
+**File set.** All regular files under the bundle root, **excluding**: the detached attestation (`*.skillsig`), `.git/`, `.DS_Store`, `Thumbs.db`, and paths matched by an optional `.surfaceguardignore` (which, if present, is itself **included** in the file set). Symlinks MUST be rejected (error, not skipped). Empty file set is invalid. (`.git/hooks/` is *scanned* as scripts — a hook executes — but stays outside the file set like the rest of `.git/`, so adding a hook never moves a signed root.)
 
 **Path normalization.** Paths are relative to the bundle root, use `/` as separator on all platforms (Windows `\` normalized), no leading `./`, no `.`/`..` segments, Unicode NFC-normalized, UTF-8 encoded. Duplicate post-normalization paths ⇒ error.
 
