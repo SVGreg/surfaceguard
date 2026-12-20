@@ -32,9 +32,10 @@ func printVerify(w io.Writer, res *sgverify.Result, noColor bool, sigPath, skill
 		return s
 	}
 	const (
-		red   = "\033[31m"
-		green = "\033[32m"
-		reset = "\033[0m"
+		red    = "\033[31m"
+		yellow = "\033[33m"
+		green  = "\033[32m"
+		reset  = "\033[0m"
 	)
 	hasFinding := func(id string) bool {
 		for _, f := range res.Findings {
@@ -118,8 +119,17 @@ func printVerify(w io.Writer, res *sgverify.Result, noColor bool, sigPath, skill
 	if res.Present {
 		mm := "MISMATCH"
 		col := red
-		if res.MerkleMatch {
+		switch {
+		case res.MerkleMatch && res.Trusted:
 			mm, col = "MATCH", green
+		case res.MerkleMatch:
+			// The root the bundle matches is read from the statement itself, and
+			// without a valid signature from a roster key that statement is
+			// anyone's: a tamperer recomputes the root, writes their own
+			// .skillsig, and the bundle "matches" it. An unqualified green MATCH
+			// beside "signature UNVERIFIED" reads as an integrity guarantee it is
+			// not, so say whose claim it matched.
+			mm, col = "MATCH (unauthenticated: no trusted signature vouches for this "+integrity+")", yellow
 		}
 		fmt.Fprintf(w, "%s: %s%s%s\n", integrity, c(col), mm, c(reset))
 		if res.Statement != nil {
