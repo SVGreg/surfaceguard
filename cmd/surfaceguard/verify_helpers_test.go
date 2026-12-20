@@ -132,6 +132,44 @@ func TestPrintVerifyDistinguishesRevokedFromUnknownKey(t *testing.T) {
 	}
 }
 
+// TestPrintVerifyQualifiesUnauthenticatedMatch pins the integrity line. The
+// root a bundle is compared against comes from the statement, which anyone can
+// write: without a valid signature from a roster key, "merkle root: MATCH" only
+// means the bundle matches a claim nobody trusted vouched for. That state must
+// not print the bare green MATCH reserved for a trusted signature.
+func TestPrintVerifyQualifiesUnauthenticatedMatch(t *testing.T) {
+	cases := []struct {
+		name      string
+		res       *sgverify.Result
+		wantLine  string
+		qualified bool
+	}{
+		{"trusted", &sgverify.Result{Present: true, SignatureValid: true, Trusted: true, MerkleMatch: true}, "merkle root: MATCH", false},
+		{"no roster", &sgverify.Result{Present: true, MerkleMatch: true}, "merkle root: MATCH", true},
+		{"unknown key", &sgverify.Result{Present: true, SignatureValid: true, MerkleMatch: true}, "merkle root: MATCH", true},
+		{"revoked key", &sgverify.Result{Present: true, SignatureValid: true, Revoked: true, MerkleMatch: true}, "merkle root: MATCH", true},
+		{"invalid sig", &sgverify.Result{Present: true, MerkleMatch: true, Findings: []model.Finding{{RuleID: "SG-PRV-002"}}}, "merkle root: MATCH", true},
+		{"oms no roster", &sgverify.Result{Format: sgverify.FormatOMS, Present: true, MerkleMatch: true}, "manifest: MATCH", true},
+		{"mismatch", &sgverify.Result{Present: true, SignatureValid: true, Trusted: true}, "merkle root: MISMATCH", false},
+	}
+	for _, c := range cases {
+		out := capture(func(w io.Writer) { printVerify(w, c.res, true, "sig", "skill", false) })
+		var line string
+		for _, ln := range strings.Split(out, "\n") {
+			if strings.HasPrefix(ln, "merkle root:") || strings.HasPrefix(ln, "manifest:") {
+				line = ln
+			}
+		}
+		if !strings.HasPrefix(line, c.wantLine) {
+			t.Errorf("%s: integrity line = %q, want prefix %q", c.name, line, c.wantLine)
+			continue
+		}
+		if got := strings.Contains(line, "unauthenticated"); got != c.qualified {
+			t.Errorf("%s: integrity line %q, qualified=%v want %v", c.name, line, got, c.qualified)
+		}
+	}
+}
+
 // TestRefuseOverwriteProtectsExistingKey pins the keygen clobber guard.
 //
 // `keygen --out publisher.key` run twice used to overwrite the first key

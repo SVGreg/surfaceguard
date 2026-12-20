@@ -47,7 +47,12 @@ type Result struct {
 	// identities they accept — and from an unknown key, which is no decision at
 	// all.
 	IdentityRejected bool
-	MerkleMatch      bool
+	// MerkleMatch reports that the bundle's recomputed root equals the root
+	// the statement claims. On its own it is NOT an integrity guarantee: the
+	// statement is attacker-writable unless Trusted is also true, so a
+	// tampered bundle with a freshly written .skillsig matches its own claim.
+	// Treat content as intact only when MerkleMatch && Trusted.
+	MerkleMatch bool
 	// Certificate-bound (keyless) details, set only for a certificate or
 	// sigstore OMS bundle. CertError explains why such a signature could not be
 	// established — most often that no roots are configured, which is a

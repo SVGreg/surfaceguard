@@ -973,11 +973,16 @@ When `verify` reports:
 
 ```
 attestation: present, signature UNVERIFIED (no trust roster — identity unverified)
+merkle root: MATCH (unauthenticated: no trusted signature vouches for this merkle root)
   SG-PRV-005  medium  Publisher identity unverified
 ```
 
 it means the signature is present but **cannot be checked**, because the
-verifier has no public key to check it against.
+verifier has no public key to check it against. The `MATCH` is qualified for the
+same reason: the root the bundle is compared against comes from the attestation
+itself, and anyone can write one, so a tampered bundle with a freshly written
+`.skillsig` matches its own claim. Only a signature from a key in your roster
+turns `MATCH` into evidence that the content is what the publisher signed.
 
 ### There is no global identity authority — trust is local
 
@@ -1057,6 +1062,7 @@ out-of-band with what they published) — the roster *is* the trust decision.
 | Roster has keys, but **not** this publisher's | `signature INVALID` | `SG-PRV-002` critical |
 | Key in roster but listed under `revoked` | `signature VALID but key REVOKED` | `SG-PRV-004` high — **exit 2** |
 | Content changed after signing | `merkle root: MISMATCH` | `SG-PRV-003` critical |
+| Content matches the attestation, but no trusted key signed it | `merkle root: MATCH (unauthenticated: …)` | none beyond the signature's own finding |
 
 > Practical takeaway for publishers: it isn't enough that *a* roster exists on
 > the consumer side — **your specific key** must be in it. If a consumer trusts
