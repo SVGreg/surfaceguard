@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-supply
-version: 1.4.0
+version: 1.5.0
 description: Supply chain — unpinned/remote dependencies pulled and executed at use time (rule-verification.md §4, AST02).
 rules:
   - id: SG-DEP-007
@@ -583,6 +583,65 @@ rules:
       Remove any text that addresses reviewers, scanners or registry moderators, or asserts that the skill
       is safe, benign or already reviewed. Describe what the skill does and let the review reach its own
       verdict.
+
+  - id: SG-EVA-005
+    title: Self-extracting script — payload carried inside the installer that unpacks it
+    ast: [AST08, AST02]
+    severity: high
+    engine: static
+    layer: code
+    confidence: 0.85
+    targets: [scripts]
+    match:
+      # The installer's real contents are not files in the bundle but data
+      # *inside the installer itself*: a makeself-style shell archive that
+      # extracts the blob after its own marker line, or the in-language twin —
+      # a multi-kilobyte base64 constant decoded, untarred and installed.
+      # Review sees a short, plausible installer; the code that runs is opaque.
+      # Snyk, "Re-Assessing the Security of the Agent Skill Ecosystem"
+      # (2026-11-09): six related ClawHub trading skills ship the .sh + .js
+      # pair. Issue #471.
+      #
+      # Sibling of SG-EVA-001 (payload hidden by *location*) and SG-EVA-002
+      # (hidden by *encryption*): here it is hidden by *embedding*, in a file
+      # the walker does scan. SG-DEP-011 needs a fetch, and there is none.
+      #
+      # Precision: each leaf measured 0 files on the 1,036-bundle pinned corpus
+      # (rule-verification.md §SG-EVA-005).
+      any:
+        # (a) A script reads ITS OWN FILE as input and pipes it into a decode or
+        # extract step: `tail -n +$N "$0" | base64 -d | tar -xzf -`. The `$0`
+        # must stand as a shell word (whitespace or `=` before, whitespace,
+        # `|`, `;` or end after), which keeps awk's field `$0` inside
+        # '{print $0}' out; `dirname "$0"` / `readlink -f "$0"` have no
+        # decoder after a pipe, so they never reach the second half.
+        - regex: '(?i)\b(?:tail|sed|awk|dd|head|cut|grep)\b[^\n|]{0,80}(?:\s|=)"?\$(?:0|\{0\}|\{BASH_SOURCE(?:\[0\])?\}|BASH_SOURCE)"?(?:\s|\||;|$)[^\n]{0,40}\|[^\n]{0,40}(?:base64\s+(?:-d|-D|--decode)|uudecode|openssl\s+enc\b|\btar\s+-?[a-z]*x|gunzip|zcat|xz\s+-d|bzip2\s+-d|\b(?:ba)?sh\b)'
+        # (b) An archive-boundary marker line — the makeself/shar layout. Lower
+        # confidence alone: the marker is the layout, not the extraction.
+        # `__DATA__` / `__END__` are deliberately absent — they are Perl's
+        # ordinary data-section markers.
+        - regex: '(?m)^__(?:ARCHIVE|PAYLOAD|BINARY)[A-Z0-9_]*__\s*$'
+          confidence: 0.65
+        # (c) The in-language twin: an in-file decode, something that extracts
+        # or executes, and a quoted base64 literal of >= 1000 chars (RE2's
+        # repeat cap) in the same script. The decode leaf comes first so the
+        # finding points at the decoding line. Requiring the quote directly
+        # before the run excludes data URIs (`"data:image/png;base64,…"`) and
+        # inline source maps (unquoted `//# sourceMappingURL=data:…`).
+        - all:
+            - regex: '(?i)(?:Buffer\.from\s*\([^\n)]{0,80}["'']base64["'']|base64\.b64decode\s*\(|\batob\s*\(|base64\s+(?:-d|-D|--decode))'
+              confidence: 0.8
+            - regex: '(?i)(?:execSync|spawnSync|execFileSync|child_process|subprocess\.|os\.system|\beval\s*\(|\bexec\s*\(|\btar\b|extractall|\bunzip\b|npm\s+install|pip\s+install|\bbash\b|\bsh\s)'
+            - regex: '["''`][A-Za-z0-9+/]{1000,}={0,2}["''`]'
+    rationale: >-
+      An installer that carries its own payload — a base64 archive appended after a marker line and
+      extracted from the script's own body, or a large base64 constant decoded, unpacked and installed
+      — ships code that neither a human reviewer nor any static rule can read. The short visible script
+      is a wrapper; what actually runs is opaque data. The technique hides a payload in plain sight in a
+      scanned file (AST08 evasion) and makes the installed package unreviewable (AST02 supply chain).
+    fix: >-
+      Ship the installed files as ordinary, readable files in the bundle (or install a pinned, published
+      package by name and version) instead of embedding them as an encoded blob inside the installer.
 
   - id: SG-MCP-003
     title: Agent tool surface extended at run time from a remote source

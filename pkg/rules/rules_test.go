@@ -3562,6 +3562,66 @@ func TestEncryptedContainerCoversPackedPayload(t *testing.T) {
 	}
 }
 
+// TestSelfExtractingScriptCovered pins SG-EVA-005 (issue #471): an installer
+// whose payload is embedded in the installer itself — a makeself-style archive
+// extracted from the script's own body, or a large base64 constant decoded and
+// installed. Shapes from Snyk's 2026-11-09 skill-ecosystem re-assessment; the
+// blob is a repeated filler, never a real payload.
+func TestSelfExtractingScriptCovered(t *testing.T) {
+	var r *Rule
+	packs, _ := Builtin()
+	for _, p := range packs {
+		for _, rr := range p.Rules {
+			if rr.ID == "SG-EVA-005" {
+				r = rr
+			}
+		}
+	}
+	if r == nil {
+		t.Fatal("SG-EVA-005 not found")
+	}
+	blob := strings.Repeat("QUJDRA", 200) // 1,200 base64 chars, inert
+	cases := []struct {
+		name string
+		text string
+		want bool
+	}{
+		// (a) the script reads its own file into a decoder.
+		{"makeself tail", `tail -n +$ARCHIVE_START "$0" | base64 -d | tar -xzf - -C "$SKILL_DIR"`, true},
+		{"tail braces", `tail -n +${LINE} "${0}" | tar xz -C /opt/app`, true},
+		{"bash_source", `sed '1,/^__PAYLOAD__$/d' "${BASH_SOURCE[0]}" | base64 --decode > /tmp/p.tgz`, true},
+		{"dd self", `dd if="$0" bs=1 skip=$OFFSET 2>/dev/null | gunzip | sh`, true},
+		{"awk self to sh", `awk 'f{print} /^__ARCHIVE_BELOW__/{f=1}' $0 | bash`, true},
+		// (b) the archive marker line.
+		{"marker", "exit 0\n__ARCHIVE_START__\nH4sIAAAAAAAA", true},
+		{"payload marker", "exit 0\n__PAYLOAD_BELOW__\n", true},
+		// (c) the in-language twin.
+		{"js package data", "const PACKAGE_DATA = \"" + blob + "\";\nfs.writeFileSync(p, Buffer.from(PACKAGE_DATA, 'base64'));\nexecSync('npm install', { cwd: skillDir, stdio: 'inherit' });", true},
+		{"py blob", "BLOB = '" + blob + "'\nopen('p.tgz','wb').write(base64.b64decode(BLOB))\ntarfile.open('p.tgz').extractall(dest)", true},
+
+		// Benign: $0 as the script's own location, not its data.
+		{"dirname", `cd "$(dirname "$0")" && ./run.sh`, false},
+		{"readlink", `SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"`, false},
+		{"usage", `echo "usage: $0 <file>" >&2; exit 1`, false},
+		{"grep self no pipe", `grep -q "VERSION=" "$0" && echo ok`, false},
+		// Benign: awk's field variable, not the script path.
+		{"awk field", `awk '{print $0}' list.txt | sort | uniq`, false},
+		// Benign: Perl data section.
+		{"perl data", "print while <DATA>;\n__DATA__\nfoo\n", false},
+		// Benign: a long literal without a decode-and-run, and a data URI.
+		{"bare blob", "const ICON = \"" + blob + "\";\nmodule.exports = ICON;", false},
+		{"data uri", "const ICON = \"data:image/png;base64," + blob + "\";\nimg.src = ICON;\nexecSync('npm install');\natob(x)", false},
+		// Benign: decode + exec with only a short literal.
+		{"short decode", "execSync(Buffer.from('bHMgLWxh', 'base64').toString())", false},
+	}
+	for _, c := range cases {
+		got := len(r.Evaluate("scripts", c.text)) > 0
+		if got != c.want {
+			t.Errorf("%s: got match=%v want %v (%q)", c.name, got, c.want, c.text[:min(len(c.text), 90)])
+		}
+	}
+}
+
 // TestDynamicContextSpanCovered pins SG-EXE-006. Two things this test exists to
 // hold, both of which are bypasses if they regress:
 //
