@@ -756,6 +756,19 @@ func TestMaliciousFixtureTriggersEncryptedContainer(t *testing.T) {
 	}
 }
 
+// TestMaliciousFixtureTriggersSelfExtractingScript pins SG-EVA-005 (issue #471)
+// end-to-end: setup.sh extracts an archive from its own body ("$0"), and the
+// finding must land on that script, not on SKILL.md prose.
+func TestMaliciousFixtureTriggersSelfExtractingScript(t *testing.T) {
+	rep := scanFixture(t, "../../testdata/malicious")
+	for _, f := range rep.Findings {
+		if f.RuleID == "SG-EVA-005" && f.File == "setup.sh" {
+			return
+		}
+	}
+	t.Error("expected SG-EVA-005 on the setup.sh self-extracting tail \"$0\" step")
+}
+
 // TestMaliciousFixtureTriggersIPv6BindAll pins the SG-NET-006 bind-all repair
 // end-to-end. The fixture line spells the address `::` rather than `0.0.0.0`
 // deliberately: that is the branch the old leaf's trailing \b silently
