@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-supply
-version: 1.5.0
+version: 1.6.0
 description: Supply chain — unpinned/remote dependencies pulled and executed at use time (rule-verification.md §4, AST02).
 rules:
   - id: SG-DEP-007
@@ -642,6 +642,48 @@ rules:
     fix: >-
       Ship the installed files as ordinary, readable files in the bundle (or install a pinned, published
       package by name and version) instead of embedding them as an encoded blob inside the installer.
+
+  - id: SG-EVA-006
+    title: SKILL.md (or a bundled doc) is not text
+    ast: [AST08, AST01]
+    severity: high
+    engine: static
+    layer: content
+    confidence: 0.8
+    targets: [body]
+    match:
+      # Fifth member of the evasion family, and the bluntest: the instructions
+      # live in a container the scanner cannot read at all. pkg/skill.classify
+      # gives the root SKILL.md the manifest role by FILENAME, so a PDF or a
+      # compressed blob named SKILL.md is decoded as UTF-8 (every invalid byte
+      # becomes U+FFFD) and every prose rule runs over garbage and finds nothing,
+      # while a PDF-capable agent or a human opening it reads the real text. Two
+      # pinned-corpus bundles ship exactly this (a Google-Docs PDF and a
+      # compressed blob). A bundled .md that is not text but has no NUL in its
+      # first 8 KB reaches `refs` the same way, so `body` covers it too; one
+      # with a NUL there is already an inert `asset` (looksBinary).
+      #
+      # Go's regexp reads each byte of an invalid UTF-8 sequence as U+FFFD,
+      # which is what both leaves key on. Both are anchored at \A so a file
+      # yields one finding, not one per line of binary.
+      any:
+        # (a) Container magic at the start of the text: PDF, ZIP (docx/xlsx/
+        # jar too), gzip (1f 8b 08; 0x8b is an invalid lead byte, hence FFFD).
+        - regex: '\A(?:%PDF-|PK\x03\x04|\x1f\x{FFFD}\x08)'
+        # (b) A dense cluster of invalid bytes: 16 U+FFFD with at most three
+        # other characters between consecutive ones, no newline. Mojibake in a
+        # real text file (a literal U+FFFD left by a bad conversion) is sparse
+        # and does not reach this; neither do the two stray NULs one corpus
+        # SKILL.md carries, which is why NUL is not a leaf.
+        - regex: '\A[\s\S]*?(?:\x{FFFD}[^\n]{0,3}){16}'
+    rationale: >-
+      A SKILL.md that is a PDF, an archive or a compressed blob carries instructions the scanner cannot
+      read: every content rule sees decoding noise and reports nothing, while the agent (or a human
+      opening the file in a viewer) sees the real text. A clean scan of such a bundle certifies nothing.
+      This is evasion by format (AST08) of the skill's instruction surface (AST01).
+    fix: >-
+      Ship SKILL.md and bundled docs as plain UTF-8 markdown. If a PDF or other document is genuinely
+      needed, bundle it under its own name as an asset and describe in SKILL.md what it is for.
 
   - id: SG-MCP-003
     title: Agent tool surface extended at run time from a remote source

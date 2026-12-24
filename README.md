@@ -1114,7 +1114,7 @@ mapped to OWASP Agentic Skills Top 10 IDs (`AST01`–`AST10`):
 | `core-exec` | unsafe execution | `SG-EXE-003` privilege escalation, `SG-EXE-004` persistence, `SG-ROGUE-001` rogue tool use, `SG-AS-002` payload run from a shared drop location |
 | `core-secret` | secret theft & sensitive-path access | `SG-SEC-001` sensitive-path read, `SG-AS-001` agent-state tampering |
 | `core-metadata` | manifest hygiene | `SG-MTA-003` over-broad `allowed-tools`, unsafe deserialization |
-| `core-supply` | supply chain (AST02) | `SG-DEP-001` unpinned dependency, `SG-DEP-007` remote-package auto-execution, `SG-EVA-001` payload staged where scanners don't look, `SG-EVA-005` payload embedded in the installer that unpacks it |
+| `core-supply` | supply chain (AST02) | `SG-DEP-001` unpinned dependency, `SG-DEP-007` remote-package auto-execution, `SG-EVA-001` payload staged where scanners don't look, `SG-EVA-005` payload embedded in the installer that unpacks it, `SG-EVA-006` a `SKILL.md` that is not text |
 | `context` | demotion, not detection | rules that **cap** a finding's severity instead of erasing it, so "matched, but lower risk than it looks" stays auditable ([design note](docs/design-note-demotion.md)) |
 
 Findings carry a **severity**, **confidence** (with context modifiers that
