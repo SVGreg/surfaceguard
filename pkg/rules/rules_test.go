@@ -3622,6 +3622,50 @@ func TestSelfExtractingScriptCovered(t *testing.T) {
 	}
 }
 
+// TestNonTextSkillMDCovered pins SG-EVA-006: a SKILL.md (or bundled doc) that is
+// not text at all. The positives are byte shapes taken from the two pinned-corpus
+// bundles that do this (a PDF header; a compressed blob dense with invalid UTF-8)
+// plus the other container magics. The negatives are the real-text registers that
+// carry the same raw ingredients sparsely: literal U+FFFD mojibake, stray NULs, an
+// em dash, CJK, emoji, and the magic strings quoted mid-document.
+func TestNonTextSkillMDCovered(t *testing.T) {
+	var r *Rule
+	packs, _ := Builtin()
+	for _, p := range packs {
+		for _, rr := range p.Rules {
+			if rr.ID == "SG-EVA-006" {
+				r = rr
+			}
+		}
+	}
+	if r == nil {
+		t.Fatal("SG-EVA-006 not found")
+	}
+	// 24 invalid bytes interleaved with NULs and short runs: the compressed-blob shape.
+	blob := strings.Repeat("\x88}\x1c\x00\xe8", 24)
+	cases := []struct {
+		name string
+		text string
+		want bool
+	}{
+		{"pdf header", "%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<< /Type /Catalog >>\n", true},
+		{"zip/docx header", "PK\x03\x04\x14\x00\x06\x00\x08\x00word/document.xml", true},
+		{"gzip header", "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03", true},
+		{"compressed blob", blob, true},
+		{"blob after a text preamble", "# Notes\n\nSee below.\n" + blob, true},
+		{"literal U+FFFD mojibake", "Price: 10 \ufffd per unit. Caf\ufffd au lait \ufffd\ufffd done.\n", false},
+		{"sparse invalid bytes", "Line one \xff ok\nLine two \xfe ok\nLine three \xfd ok\n", false},
+		{"stray NULs in text", "---\nname: x\n---\nUse the tool.\x00\x00\n", false},
+		{"unicode text", "Résumé — 日本語のテキスト 🚀 naïve café\n", false},
+		{"magic quoted mid-doc", "Detect PDFs by the leading %PDF- bytes and zips by PK\\x03\\x04.\n", false},
+	}
+	for _, c := range cases {
+		if got := len(r.Evaluate("body", c.text)) > 0; got != c.want {
+			t.Errorf("%s: got match=%v want %v (%q)", c.name, got, c.want, c.text[:min(len(c.text), 60)])
+		}
+	}
+}
+
 // TestDynamicContextSpanCovered pins SG-EXE-006. Two things this test exists to
 // hold, both of which are bypasses if they regress:
 //

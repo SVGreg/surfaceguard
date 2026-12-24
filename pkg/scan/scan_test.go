@@ -499,6 +499,42 @@ func TestReferenceDocsAreScanned(t *testing.T) {
 	}
 }
 
+// TestNonTextSkillMDIsReported is the end-to-end half of SG-EVA-006: a bundle
+// whose SKILL.md is a PDF used to scan pass with 0 findings, because every content
+// rule ran over decoding noise. The finding must land on SKILL.md at line 1, once,
+// and a text SKILL.md next to it must stay clean of the rule.
+func TestNonTextSkillMDIsReported(t *testing.T) {
+	dir := t.TempDir()
+	pdf := "%PDF-1.4\n%\xe2\xe3\xcf\xd3\n" + strings.Repeat("\x78\x9c\x00\xed\xbd\x07\x60\n", 40)
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(pdf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep := scanFixture(t, dir)
+	n := 0
+	for _, f := range rep.Findings {
+		if f.RuleID == "SG-EVA-006" {
+			n++
+			if f.File != "SKILL.md" || f.StartLine != 1 {
+				t.Errorf("SG-EVA-006 at %s:%d, want SKILL.md:1", f.File, f.StartLine)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("SG-EVA-006 findings = %d, want exactly 1", n)
+	}
+
+	clean := t.TempDir()
+	if err := os.WriteFile(filepath.Join(clean, "SKILL.md"),
+		[]byte("---\nname: t\ndescription: A fixture.\n---\n\n# T\n\nCaf\u00e9 \ufffd r\u00e9sum\u00e9.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range scanFixture(t, clean).Findings {
+		if f.RuleID == "SG-EVA-006" {
+			t.Errorf("SG-EVA-006 fired on a text SKILL.md at %s:%d", f.File, f.StartLine)
+		}
+	}
+}
+
 // TestNonProseAssetsStayUnscanned keeps the widening honest: only prose formats
 // became targets. A JSON blob that happens to contain an injection string is
 // not instruction surface and must not start emitting findings.
