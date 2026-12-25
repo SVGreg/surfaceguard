@@ -55,6 +55,10 @@ surface — so these six are specific to this activity and are not negotiable.
 Load `.claude/maintenance/state.json` → `corpus_last_swept` (source → ISO timestamp). Take the
 **oldest or missing** entry from:
 
+**Exception:** if `docs/planned-rules.md` has an Active campaign section naming a registry, sweep that
+registry next, once, after the campaign's first two rows have shipped. Earlier, the sweep would only
+re-measure a miss already on file.
+
 ```
 skillssh   → evaluation/scripts/fetch_skillssh.py   (install-ranked, skills.sh)
 clawhub    → evaluation/scripts/fetch_clawhub.py    (download-ranked, ClawHub)
@@ -107,6 +111,13 @@ re-running it into a scratch `OUTDIR` and moving the result under `$SWEEP` — o
 vendor list has not changed, and note that in the log.
 
 Record what you got: bundle count, and how many the fetcher skipped and why.
+
+**Install rank is not a trust signal.** In December 2026 attackers inflated installs on skills.sh and
+filled its leaderboard with malicious skills. So a sweep of the ranking head can contain live malware:
+the guardrails above are not a formality, and a high-install bundle that fails is not presumed a false
+positive (only `orgs` and `aws` carry that presumption). `fetch_skillssh.py` also keeps only
+`owner/repo` sources, so skills served from a website (`/.well-known/skills/`) are never sampled. Say so
+in the report, and never fetch such a host by hand to fill the gap.
 
 ## 3. Scan
 
