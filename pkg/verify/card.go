@@ -85,7 +85,13 @@ func VerifyCard(b *skill.Bundle, card *scan.Card) *CardResult {
 		CardHash:   card.ContentHash,
 		BundleHash: attest.MerkleRoot(attest.BundleLeaves(b)),
 	}
-	res.Match = res.CardHash == res.BundleHash
+	// MerkleRoot returns "" for an empty leaf set — "no tree", not a root — so
+	// an empty bundle compared equal to a card whose content_hash is empty. The
+	// CLI cannot reach that (ParseCard rejects an empty hash, LoadBundle requires
+	// a SKILL.md), but VerifyCard is library API and takes whatever *Card it is
+	// handed. Same fix as Verify's Merkle check: an uncomputable hash never
+	// matches.
+	res.Match = res.BundleHash != "" && res.CardHash == res.BundleHash
 	if !res.Match {
 		// prv() attributes provenance findings to "<attestation>"; this one is
 		// about the card document, so it says so.

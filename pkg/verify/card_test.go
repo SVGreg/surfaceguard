@@ -155,3 +155,17 @@ func TestVerifyCardIgnoresCardClaims(t *testing.T) {
 		t.Error("card with a differing verdict failed to verify against its own bundle")
 	}
 }
+
+// TestVerifyCardEmptyHashNeverMatches: MerkleRoot returns "" for a bundle with
+// no files, so a library caller handing VerifyCard an empty bundle and a card
+// with an empty content_hash used to get Match=true — "verified" with nothing
+// compared. ParseCard rejects such a card, but VerifyCard is public API.
+func TestVerifyCardEmptyHashNeverMatches(t *testing.T) {
+	res := VerifyCard(&skill.Bundle{}, &scan.Card{Type: scan.CardType})
+	if res.Match || !CardVerificationFailed(res) {
+		t.Errorf("empty bundle vs empty content_hash: Match=%v, want false", res.Match)
+	}
+	if len(res.Findings) != 1 || res.Findings[0].RuleID != "SG-PRV-007" {
+		t.Errorf("want one SG-PRV-007, got %+v", res.Findings)
+	}
+}

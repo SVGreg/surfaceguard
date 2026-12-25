@@ -119,6 +119,17 @@ func Verify(b *skill.Bundle, env *attest.Envelope, roster policy.Trust) *Result 
 	// held a second full copy of an attacker-sized payload.
 	pae := attest.PAE(env.PayloadType, raw)
 	var anyValid, anyTrusted bool
+	// The publisher shown beside a verdict must be the identity that earned it.
+	// This loop used to overwrite res.Publisher with every valid signature's
+	// roster identity, so the LAST one won — including a revoked or scoped-out
+	// key. DSSE signatures are independent over one PAE, so anyone holding a
+	// revoked roster key could append a signature to a publisher's genuine
+	// envelope and have `verify` print "VERIFIED (trusted)" beside the revoked
+	// identity, and `guard` record that identity on its allow decision. The OMS
+	// key-bound path already attributes only trusted signatures; this matches
+	// it, falling back to an untrusted roster identity only when nothing is
+	// trusted (where it is still more accurate than the self-asserted block).
+	var trustedIdentity, untrustedIdentity string
 	for _, sig := range env.Signatures {
 		sigBytes, err := base64.StdEncoding.DecodeString(sig.Sig)
 		if err != nil {
@@ -138,15 +149,27 @@ func Verify(b *skill.Bundle, env *attest.Envelope, roster policy.Trust) *Result 
 			switch {
 			case roster.Revokes(sig.KeyID, k.Identity):
 				res.Revoked = true
+				if untrustedIdentity == "" {
+					untrustedIdentity = k.Identity
+				}
 			case !roster.Allows(k.Identity, ""):
 				res.IdentityRejected = true
+				if untrustedIdentity == "" {
+					untrustedIdentity = k.Identity
+				}
 			default:
 				anyTrusted = true
-			}
-			if k.Identity != "" {
-				res.Publisher = k.Identity
+				if trustedIdentity == "" {
+					trustedIdentity = k.Identity
+				}
 			}
 		}
+	}
+	switch {
+	case trustedIdentity != "":
+		res.Publisher = trustedIdentity
+	case !anyTrusted && untrustedIdentity != "":
+		res.Publisher = untrustedIdentity
 	}
 	res.SignatureValid = anyValid
 	res.Trusted = anyTrusted

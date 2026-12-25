@@ -223,3 +223,63 @@ func TestOMSRevocationIsNotMaskedByIdentityRejection(t *testing.T) {
 		t.Error("Revoked flag not set on the OMS result")
 	}
 }
+
+// TestPublisherIsTheTrustedSignersIdentity is the regression for the cycle-264
+// review finding. Verify used to overwrite Publisher with every valid
+// signature's roster identity, so the last one won. Appending a signature from
+// a revoked (or identity-rejected) roster key to a genuine envelope left the
+// verdict Trusted while `verify` printed — and `guard` recorded — the revoked
+// identity as the publisher. Both orders are checked, since the old bug was
+// order-dependent.
+func TestPublisherIsTheTrustedSignersIdentity(t *testing.T) {
+	good, err := attest.GenerateKey("good")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad, err := attest.GenerateKey("bad")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		roster policy.Trust
+	}{
+		{"revoked co-signer", policy.Trust{
+			Keys:    []policy.Key{rosterKey(good, "alice@example.com"), rosterKey(bad, "mallory@example.com")},
+			Revoked: []string{bad.KeyID()},
+		}},
+		{"scoped-out co-signer", policy.Trust{
+			Keys:       []policy.Key{rosterKey(good, "repo:acme/skills"), rosterKey(bad, "mallory@example.com")},
+			Identities: []policy.IdentityRule{{Pattern: "repo:acme/*"}},
+		}},
+	} {
+		for _, order := range []string{"trusted first", "trusted last"} {
+			t.Run(tc.name+"/"+order, func(t *testing.T) {
+				first, second := good, bad
+				if order == "trusted last" {
+					first, second = bad, good
+				}
+				b, env := coSigned(t, first, second, "self-asserted@example.com")
+				res := Verify(b, env, tc.roster)
+				if !res.Trusted {
+					t.Fatalf("want Trusted, findings %v", findingIDs(res))
+				}
+				want := tc.roster.Keys[0].Identity
+				if res.Publisher != want {
+					t.Errorf("Publisher = %q, want the trusted signer %q", res.Publisher, want)
+				}
+			})
+		}
+	}
+
+	// With nothing trusted, the roster identity of the valid signature is still
+	// reported rather than the statement's self-asserted block.
+	b, env := coSigned(t, bad, nil, "self-asserted@example.com")
+	res := Verify(b, env, policy.Trust{
+		Keys:    []policy.Key{rosterKey(bad, "mallory@example.com")},
+		Revoked: []string{bad.KeyID()},
+	})
+	if res.Trusted || res.Publisher != "mallory@example.com" {
+		t.Errorf("revoked-only: Trusted=%v Publisher=%q, want false / mallory@example.com", res.Trusted, res.Publisher)
+	}
+}
