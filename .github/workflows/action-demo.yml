@@ -161,20 +161,72 @@ jobs:
           test "${{ steps.nopath.outcome }}" = "failure" \
             || { echo "a nonexistent path was accepted"; exit 1; }
 
+  # Decides whether the install jobs below need macOS. GitHub's macOS pool is
+  # often out of capacity: the job waits 15 minutes, is never given a runner,
+  # and turns the run red without executing a step. Those jobs install an
+  # already published release, so an ordinary commit cannot change their result.
+  # macOS runs only when it can: the installer changed, a release was just
+  # published, or someone asked. Ubuntu always runs.
+  plan:
+    name: choose install platforms
+    # After `release`, only if it succeeded: a failed release has no assets
+    # to install, and that failure is already red in its own workflow.
+    # Skipping this job skips the install jobs too.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read   # to see whether the `release` run published anything
+    outputs:
+      os: ${{ steps.os.outputs.os }}
+    steps:
+      # Depth 2: HEAD^1 is the base of a pull request's merge commit, and the
+      # previous main on a push.
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+
+      - name: Choose the platforms
+        id: os
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RELEASE_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          macos=false
+          case "$EVENT" in
+            workflow_dispatch) macos=true ;;
+            workflow_run)
+              # `release` runs on every push to main; goreleaser runs only when
+              # that push published a release.
+              published=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN/jobs" \
+                --jq 'any(.jobs[]; .name == "goreleaser" and .conclusion == "success")')
+              if [ "$published" = "true" ]; then macos=true; fi
+              ;;
+            *)
+              # Any non-zero status, including a git error, keeps macOS in.
+              git diff --quiet HEAD^1 HEAD -- action.yml install.sh .goreleaser.yaml \
+                .github/workflows/action-demo.yml .github/workflows/release.yml || macos=true
+              ;;
+          esac
+          if [ "$macos" = "true" ]; then
+            os='["ubuntu-latest","macos-latest"]'
+          else
+            os='["ubuntu-latest"]'
+          fi
+          echo "os=$os" | tee -a "$GITHUB_OUTPUT"
+
   # The path a marketplace consumer actually takes: install a published release
   # through the action rather than building from the checkout. This is what
   # catches a broken install.sh, a renamed release asset, or a checksum that no
   # longer matches — none of which the preinstalled jobs above can see.
   released-binary:
     name: install ${{ matrix.version }} on ${{ matrix.os }}
-    # After `release`, only if it succeeded: a failed release has no assets
-    # to install, and that failure is already red in its own workflow.
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    needs: plan
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # Both OSes, because the asset name carries the platform and a broken
+        # Both OSes when `plan` says so, because the asset name carries the platform and a broken
         # asset name only breaks one of them; both version modes, because
         # resolving an exact tag and resolving "the newest release" are
         # different code paths in the action.
@@ -187,7 +239,7 @@ jobs:
         # a release commit whose assets are still uploading, so it runs only the
         # pinned tag; the run that follows `release` runs only `latest`; pull
         # requests and manual runs, where nothing is mid-upload, run both.
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
         version: ${{ fromJSON(github.event_name == 'push' && '["v0.4.1"]' || github.event_name == 'workflow_run' && '["latest"]' || '["v0.4.1","latest"]') }}
     steps:
       - uses: actions/checkout@v4
