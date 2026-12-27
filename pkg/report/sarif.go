@@ -31,8 +31,8 @@ const (
 
 	// srcRoot names the base every artifact URI is relative to. Findings carry
 	// bundle-relative paths ("SKILL.md", "scripts/setup.sh"), not
-	// repo-relative ones, so the scanned path is recorded here rather than
-	// being pasted onto every URI.
+	// repo-relative ones, so the scanned path is recorded here unless
+	// Options.URIPrefix puts it on every URI.
 	srcRoot = "SRCROOT"
 
 	// astTaxonomyName / astTaxonomyGUID identify the OWASP taxonomy component
@@ -237,6 +237,9 @@ func buildRun(all []model.Finding, bundleOf []string, opt Options, props map[str
 	seen := map[string]int{}
 	for i, f := range all {
 		res := sarifResultFor(f, index[f.RuleID], taxaIndex, seen)
+		// Applied after the fingerprint, which keeps hashing the path relative
+		// to Source: adding a prefix must not re-identify existing alerts.
+		prefixURIs(res.Locations, opt.URIPrefix)
 		if bundleOf != nil {
 			res.Properties["bundle"] = bundleOf[i]
 		}
@@ -254,10 +257,23 @@ func buildRun(all []model.Finding, bundleOf []string, opt Options, props map[str
 		Results:    results,
 		Properties: props,
 	}
-	if opt.Source != "" {
+	if opt.URIPrefix != "" {
+		run.OriginalURIBaseIDs = map[string]sarifURIBase{srcRoot: {URI: "./"}}
+	} else if opt.Source != "" {
 		run.OriginalURIBaseIDs = map[string]sarifURIBase{srcRoot: {URI: opt.Source}}
 	}
 	return run
+}
+
+// prefixURIs puts prefix, a plain path, in front of every location's URI.
+func prefixURIs(locs []sarifLocation, prefix string) {
+	if prefix == "" {
+		return
+	}
+	for i := range locs {
+		a := &locs[i].PhysicalLocation.ArtifactLocation
+		a.URI = path.Join(artifactURI(prefix), a.URI)
+	}
 }
 
 func encodeRun(w io.Writer, run sarifRun) error {
@@ -317,6 +333,9 @@ func MultiSARIF(w io.Writer, m *scan.MultiReport, opt Options) error {
 		"errors":         m.Errors,
 	})
 	if len(notes) > 0 {
+		for i := range notes {
+			prefixURIs(notes[i].Locations, opt.URIPrefix)
+		}
 		run.Invocations = []sarifInvocation{{ExecutionSuccessful: false, ToolExecutionNotifications: notes}}
 	}
 	return encodeRun(w, run)

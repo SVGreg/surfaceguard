@@ -52,6 +52,13 @@ type Options struct {
 	Width   int
 	Source  string
 	Version string
+	// URIPrefix (SARIF only) is the scanned path relative to the repository
+	// root, '/'-separated. When set, artifact URIs include it and SRCROOT is
+	// that root. GitHub code scanning ignores originalUriBaseIds (measured,
+	// docs/sarif-mapping.md), so without it an alert for skills/foo/SKILL.md
+	// points at a SKILL.md in the repository root. Empty keeps URIs relative
+	// to Source.
+	URIPrefix string
 }
 
 // Text writes a human-readable report.

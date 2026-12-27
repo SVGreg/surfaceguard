@@ -171,6 +171,7 @@ EXIT CODES: 0 pass/warn · 1 fail · 3 usage error · 4 internal error.
 			opt := report.Options{
 				NoColor: noColor || out != "" || report.ColorDisabled(w),
 				Verbose: verbose, Source: args[0], Version: Version,
+				URIPrefix: uriPrefix(args[0]),
 				// Presence of the flag, not its value, turns the frame on:
 				// --snippet=0 is a legitimate request for the matched line
 				// with no surrounding context.
@@ -641,6 +642,34 @@ func versionCmd() *cobra.Command {
 }
 
 // --- helpers ---
+
+// uriPrefix is the directory of a scanned path relative to the working
+// directory, for SARIF URIs: in CI the working directory is the checkout, which
+// is what code scanning resolves paths against. It is empty when there is
+// nothing to add, or when the path is outside the working directory and so has
+// no repository-relative form.
+func uriPrefix(scanned string) string {
+	fi, err := os.Stat(scanned)
+	if err != nil {
+		return ""
+	}
+	if !fi.IsDir() {
+		scanned = filepath.Dir(scanned)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	abs, err := filepath.Abs(scanned)
+	if err != nil {
+		return ""
+	}
+	rel, err := filepath.Rel(cwd, abs)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
 
 func emit(w io.Writer, rep *scan.Report, format string, opt report.Options) error {
 	switch format {
