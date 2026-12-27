@@ -43,9 +43,16 @@ type ContextRule struct {
 	// *prose* under it, so CTX-PROHIBITION-SECTION caps only `content` findings:
 	// a real `curl … | sh` placed under a decoy "Don'ts" heading keeps its
 	// severity (issue #280).
-	Layers    []string
-	Targets   []string
-	Rationale string
+	Layers []string
+	// ExceptRules names detections the cap never applies to. A location cap
+	// (CTX-VENDORED-DEPENDENCY) is right for what library code ordinarily
+	// produces, and wrong for what it never does: a packed, decode-and-run
+	// payload under node_modules/ is the attack, not the library. Without the
+	// exemption the cap turned that directory into a hiding place — the
+	// December 2026 skills.sh campaign put its loader exactly there.
+	ExceptRules []string
+	Targets     []string
+	Rationale   string
 
 	// paths restricts the rule to files whose bundle-relative path matches one
 	// of these regexes; empty means every file. pathOnly marks a rule with no
@@ -116,6 +123,16 @@ func (c *ContextRule) Spans(target, text string) (lines map[int]bool, wholeFile 
 		lines[m.line] = true
 	}
 	return lines, false
+}
+
+// Exempts reports whether a finding of rule id is outside this cap.
+func (c *ContextRule) Exempts(id string) bool {
+	for _, e := range c.ExceptRules {
+		if e == id {
+			return true
+		}
+	}
+	return false
 }
 
 // CapsLayer reports whether this rule's cap applies to a finding of layer.

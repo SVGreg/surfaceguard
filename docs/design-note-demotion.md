@@ -305,6 +305,15 @@ tree anywhere else, and `paths` on a detection, because both would load and do n
 was rejected, because it would rebuild the "payload where the scanner does not look" bypass from
 #187 in the directory nobody reads. Pinned-corpus measurement is in the PR.
 
+**Per-rule exemption (`effect.except_rules`).** Capping a whole location still let a payload hide
+there at low: the December 2026 skills.sh campaign committed its decode-and-run loader as
+`node_modules/<pkg>/index.js`, and `SG-EVA-005` on it was capped and the bundle passed. A context
+rule may now list detection ids its cap never applies to. The bar is "ordinary code in that location
+does not produce this finding": packing and concealment (`SG-EVA-001/002/005`) qualify; `SG-EXE-001`
+does not, because minified libraries call `new Function` and that is why the cap exists. The loader
+checks each id's shape, and `TestContextExceptRulesNameRealDetections` checks it names a built-in
+rule, since a typo would silently keep the cap on.
+
 **Still open, deliberately:** policy override of a context rule (an org that wants license
 boilerplate flagged is a legitimate position), the SARIF mapping, and whether the documentary
 modifier folds into this. None of them ride along with this change.

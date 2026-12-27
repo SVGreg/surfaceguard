@@ -213,7 +213,9 @@ type capBy struct {
 	ctx  *rules.ContextRule
 }
 
-func (c capBy) appliesTo(f *model.Finding) bool { return c.ctx == nil || c.ctx.CapsLayer(f.Layer) }
+func (c capBy) appliesTo(f *model.Finding) bool {
+	return c.ctx == nil || (c.ctx.CapsLayer(f.Layer) && !c.ctx.Exempts(f.RuleID))
+}
 
 // contextCaps evaluates every context rule against every target it applies to.
 func (s *Scanner) contextCaps(targets []scanTarget) severityCaps {

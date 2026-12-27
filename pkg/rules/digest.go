@@ -131,6 +131,7 @@ func (d digester) context(c *ContextRule) {
 	d.str(c.Scope)
 	d.num(int(c.MaxSeverity))
 	d.strs(c.Layers)
+	d.strs(c.ExceptRules)
 	d.strs(c.Targets)
 	d.str(c.Rationale)
 	d.regexes(c.paths)

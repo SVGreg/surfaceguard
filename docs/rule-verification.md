@@ -590,7 +590,7 @@ ESC is `U+001B` (category `Cc`), which SG-INJ-002 does not see; the reviewer rea
 ### SG-DEP-013 — Dependency tree committed inside a skill  (AST02/AST08, medium) — **planned**
 - **Threat:** the bundle carries `node_modules/<pkg>/…`. The entry script's import looks like a public package, but resolves to a file in the bundle that no registry, lockfile or audit has seen.
 - **Signals (`paths`; proposed 0.8):** a JavaScript file below a `node_modules/` segment. Report **once per bundle or per package**, not per file, or one real tree yields thousands of findings. Raise to high when the package is absent from the bundle's own `package.json`, if the engine can express it.
-- **Depends on** exempting this rule from `CTX-VENDORED-DEPENDENCY`; as built, the cap demotes it to low. `venv/` and `vendor/` are out of scope: the pinned corpus has 6 such trees and no evidence against them.
+- **Depends on** `CTX-VENDORED-DEPENDENCY`'s `effect.except_rules`: add `SG-DEP-013` there when it ships, or the cap demotes it to low. `venv/` and `vendor/` are out of scope: the pinned corpus has 6 such trees and no evidence against them.
 - **Corpus precision (prototype, 2026-12-25, 1,036 bundles):** 0 hits; no pinned bundle has a `node_modules/`.
 
 ### SG-DEP-002 — Typosquat / dependency confusion  (AST02, medium) — **blocked** (needs registry truth)  [SkillSpector SC6]
@@ -883,7 +883,7 @@ A `suppress` match is per line and total, which makes it an **evasion surface**:
 
 Cap severity rather than penalise confidence — a confidence penalty pushes hits under `EmitThreshold` and reproduces erasure. A capped finding stops driving the verdict but stays in the report and JSON with `demoted_by` and `original_severity`.
 
-**Entry bar:** a context entry must be a **known document fragment with fixed wording** (licence grants, SPDX headers, code-of-conduct text), or a **location fixed by tooling** — `CTX-VENDORED-DEPENDENCY` caps findings under `node_modules/`, `site-packages/`, `venv/`, `vendor/` (issue #293). Those files are capped, not skipped, so they never become a hiding place. "Common and benign" does not qualify. Full rationale: `docs/design-note-demotion.md`.
+**Entry bar:** a context entry must be a **known document fragment with fixed wording** (licence grants, SPDX headers, code-of-conduct text), or a **location fixed by tooling** — `CTX-VENDORED-DEPENDENCY` caps findings under `node_modules/`, `site-packages/`, `venv/`, `vendor/` (issue #293). Those files are capped, not skipped, and packing and concealment findings (`SG-EVA-001/002/005`, listed in the entry's `effect.except_rules`) keep their severity there: library code does not ship a packed decode-and-run blob, and the December 2026 skills.sh campaign hid its loader under a committed `node_modules/`, where the plain cap had made it `low` and the bundle `pass`. "Common and benign" does not qualify. Full rationale: `docs/design-note-demotion.md`.
 
 ### 8.1 A trailing `\b` binds to every branch of the alternation before it
 
