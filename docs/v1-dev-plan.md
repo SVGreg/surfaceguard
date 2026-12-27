@@ -95,7 +95,7 @@ write) inside a bundle's scripts, across files, offline and without running anyt
 
 | ID | Task | Status | Deps | PR |
 |---|---|---|---|---|
-| M6-11 | `guard`'s decision cache misses when the rules change | in-progress | — | |
+| M6-11 | `guard`'s decision cache misses when the rules change | in-progress | — | #480 |
 | M6-10 | Spike: rule ids, parser choice, false-positive model → `docs/design-note-taint.md` | todo | — | |
 | M6-12 | Fixture corpora: known-malicious, evasion and known-good flows | todo | M6-10 | |
 | M6-01 | Source / sink / sanitizer model in YAML, and the propagation core | todo | M6-10 | |
