@@ -40,6 +40,8 @@ jobs:
         run: python3 -m unittest discover -s hooks/tests
       - name: evaluation script tests
         run: python3 -m unittest discover -s evaluation/tests
+      - name: merge gate tests
+        run: python3 -m unittest discover -s scripts/tests
 
       - name: smoke test (exit-code contract)
         run: |
