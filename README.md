@@ -532,9 +532,11 @@ misleading.
 - a digest of the policy, and the policy directory its `trust.roots` paths
   resolve against
 - the gate mode, and whether scanning was skipped
+- the rules (the bytes of the built-in packs, or the content of `Options.Rules`)
+  and the build of the binary
 
-So one changed byte, one swapped signature or one changed setting is a miss, and
-a decision made without scanning is never served to a caller who asked for one.
+So one changed byte, one swapped signature, one changed setting or an upgrade is a
+miss, and a decision made without scanning is never served to a caller who asked for one.
 
 A decision whose inputs change with the clock carries `valid_until`, and is
 recomputed rather than served after it. It is set by an attestation's
@@ -1151,8 +1153,8 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// Cache by content hash: one changed byte is a miss, so a stale allow is
-	// impossible. Reuse the cache across calls — that is what makes the
+	// Keyed by content hash, policy, rules and build: a change to any of them
+	// is a miss. Reuse the cache across calls — that is what makes the
 	// repeated path sub-millisecond.
 	cache := guard.NewMemoryCache()
 

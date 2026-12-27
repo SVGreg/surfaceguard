@@ -94,9 +94,9 @@ Two orthogonal knobs:
   broken hook never bricks the agent; set `deny` (fail-closed) for hardened
   deployments.
 - **`cache_dir`** (default `"-"`, the user cache dir; `""` disables) — where
-  decisions are cached. They are keyed by the bundle's **content hash** and the
-  policy, so one changed byte or one changed setting is a miss by construction:
-  the cache can never serve a stale allow. This is what keeps a skill call off
+  decisions are cached. They are keyed by the bundle's **content hash**,
+  the policy, the rules and the binary's build, so one changed byte, one changed
+  setting or an upgrade is a miss. This is what keeps a skill call off
   the cold scan path (~270 ms) on every invocation.
 - **`timeout_seconds`** (default 20) — how long to wait for the gate. The old
   name `verify_timeout_seconds` is still honoured.

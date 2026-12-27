@@ -85,9 +85,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # "verify_timeout_seconds" is still honoured (see _timeout).
     "timeout_seconds": 20,
     # Decision cache directory. "-" means the user cache dir, "" disables it.
-    # Decisions are keyed by the bundle's content hash and the policy, so a
-    # changed byte or a changed policy is a miss by construction — the cache
-    # cannot answer yesterday's question. It is what keeps the load path off
+    # Decisions are keyed by the bundle's content hash, the policy, the
+    # rules and the binary's build, so a changed byte, a changed policy or an
+    # upgrade is a miss. It is what keeps the load path off
     # the ~270 ms cold scan on every skill call.
     "cache_dir": "-",
     "log_file": "${CLAUDE_PROJECT_DIR}/.claude/surfaceguard-hook.log",

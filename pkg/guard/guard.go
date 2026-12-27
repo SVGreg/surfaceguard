@@ -141,6 +141,8 @@ type Options struct {
 	// strictly weaker: use it only where something else has already scanned.
 	SkipScan bool
 	// Rules overrides the built-in rule set. Nil loads the built-ins.
+	// With a Cache, a supplied set is digested on every call so that a changed
+	// rule is a miss: a few milliseconds for a set the size of the built-ins.
 	Rules    []*rules.Rule
 	Contexts []*rules.ContextRule
 	// Cache serves repeated decisions about unchanged bytes. Nil disables
