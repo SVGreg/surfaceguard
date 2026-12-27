@@ -39,13 +39,17 @@ enforces them.
      `cmd/`, `testdata/`, rule packs, skills under `.claude/skills/`, docs, backlog). Wait for the
      checks, then squash-merge and sync `main`:
      ```sh
-     gh pr checks <pr> --watch --fail-fast && gh pr merge <pr> --squash --delete-branch
+     scripts/pr-green.sh <pr> && gh pr merge <pr> --squash --delete-branch
      git checkout main && git pull --ff-only
      ```
    - **Green CI is the gate, not a formality.** Merge only after local preflight (guardrail 5)
      passed *and* every required check on the PR is green. If a check fails, fix it on the same
      branch and re-wait; if it can't be fixed within the cycle, leave the PR open, label it
      `needs-owner`, and log why. Never merge a red or pending PR.
+   - **`scripts/pr-green.sh` is the only merge gate.** It waits for the checks and exits 0 only if
+     every one passed or was skipped. Never use the exit code of `gh pr checks` instead: it is 0
+     for a cancelled check, and PR #481 was merged over one that way. A check that was cancelled
+     because no runner picked it up is re-run (`gh run rerun <run-id> --failed`), not ignored.
    - **Never bypass protection.** If `gh pr merge` is refused (a required review, a merge conflict,
      a protection rule), do not retry with `--admin` or push to `main`; rebase on fresh `main` for a
      conflict, otherwise leave it open with `needs-owner` and note it in the log.
@@ -297,7 +301,7 @@ gh pr create --label automated --label <type-label> \
 **4. Merge** — every PR, code or not: wait for CI, then merge and sync (guardrail 4):
 
 ```sh
-gh pr checks <pr> --watch --fail-fast && gh pr merge <pr> --squash --delete-branch
+scripts/pr-green.sh <pr> && gh pr merge <pr> --squash --delete-branch
 git checkout main && git pull --ff-only
 ```
 

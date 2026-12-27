@@ -97,7 +97,8 @@ PR — fix by adding a properly-typed empty commit describing the change.
    It is labeled `autorelease: pending`.
 4. **Verify the version in the PR title matches your prediction from step 2.** If it
    doesn't, understand why before continuing (mis-typed commit? missing footer?).
-5. Check CI is green on the PR: `gh pr checks <number>`.
+5. Check CI is green on the PR: `scripts/pr-green.sh <number>` must exit 0. Do not rely on the
+   exit code of `gh pr checks`, which is 0 even when a check was cancelled.
 
 If no release PR appears: check the workflow run logs. The most common cause is the repo
 setting "Allow GitHub Actions to create and approve pull requests" being disabled
