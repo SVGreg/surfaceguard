@@ -164,9 +164,24 @@ Read `state.json`. If absent, initialize it with the shape above.
 
 ## 2. Pick exactly one activity
 
-Selection is **reactive-first, then round-robin**. Requires `gh` authenticated (`gh auth status`);
+Selection is **campaign-first, then reactive, then round-robin**. Requires `gh` authenticated (`gh auth status`);
 if `gh` is not logged in, skip the two reactive checks and go straight to the round-robin, and note
 the skipped GitHub check in the log.
+
+**Active campaign (preempts everything below):**
+
+`docs/planned-rules.md` may open with an **Active campaign** section: a real attack in the wild that
+surfaceguard was measured to miss. While it lists an open row tagged `[campaign]`:
+
+- Run **`sg-rule-implement`** on the **first open row in that section's order**, one row per cycle.
+  This includes rows in the engine table, which the normal pick would leave to `sg-rule-polish`.
+- Do not advance `round_robin_cursor` and do not touch `implement_streak`.
+- **Every third consecutive campaign cycle**, take the normal selection below instead, so ready
+  issues and research are not starved. Count from the log.
+- If the first row is blocked or collides with an open PR (guardrail 8), take the next one.
+
+This changes what runs next, never how it ships: tests, corpus check and green CI apply unchanged.
+An issue graded or held by the owner still follows `sg-issue-implement` §1.
 
 **Reactive (preempts the rotation):**
 
@@ -236,6 +251,8 @@ could not go green or was refused by branch protection stays open with `needs-ow
    record in the log which backlog row was implemented so the next cycle picks a different one. At
    `implement_streak == 2`, advance the cursor and reset it to `0` regardless of backlog depth. Any
    cycle that does not run `sg-rule-implement` resets `implement_streak` to `0`.
+   A **campaign** cycle (§2) leaves both `round_robin_cursor` and `implement_streak` unchanged; start
+   its log `result` line with `[campaign]` so the every-third-cycle count can be read back.
 2. Append one entry to `.claude/maintenance/log.md`:
    ```
    ## cycle <N> — <ISO timestamp>

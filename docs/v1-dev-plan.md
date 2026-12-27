@@ -97,6 +97,14 @@ or link in the M3 wrap-up showing findings with AST refs and a suppressed waiver
 - M6-06 Confidence integration + conservative defaults + `--strict`
 - M6-07 Measured detection rate and FP rate on the evaluation corpora
 - M6-08 Performance on large bundles
+- M6-09 JavaScript/Node frontend, including imports that resolve inside the bundle
+  (`scripts/x.mjs` → `node_modules/<pkg>/index.js`)
+
+**Input for the next `/sg-plan` run (2026-12-25).** The LeaderboardCoup campaign on skills.sh was
+Node-only, and split its chain across an entry script and a fake vendored package; no file showed the whole
+flow. Consider M6-09 before M6-03 (Python), and use the campaign's published chain as an acceptance case
+for M6-07. The static response is tracked in `docs/planned-rules.md` (Active campaign) and does not wait
+for M6.
 
 ## M7 — LLM / semantic engine, opt-in *(titles only)*
 

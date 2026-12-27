@@ -15,7 +15,9 @@ All `sg-maintain` global guardrails apply. Attack strings you add to fixtures ar
 ## 1. Pick the entry
 
 Read `docs/planned-rules.md`. Choose the highest-priority `planned` row (`P0` before `P1` before
-`P2`; break ties by table order). If a caller named a specific `SG-ID`, use that. Set its status to
+`P2`; break ties by table order). **An open `[campaign]` row comes first**, in the order given by the
+file's Active campaign section, even when it sits in the engine table. If a caller named a specific
+`SG-ID`, use that. Set its status to
 `in-progress` in the doc as you start (so a concurrent cycle doesn't grab it).
 
 ## 2. Design the detection
@@ -52,6 +54,14 @@ patterns for known benign phrasings.
 ```sh
 go test ./pkg/rules/ ./pkg/scan/ -v
 ```
+
+**For a `[campaign]` row, also test the whole chain.** A rule that fires in a unit test can still
+leave the bundle at `pass`: a context cap demoted the finding, or the payload sat in a file no rule
+reads. Build the campaign's published file layout in a Go test (`t.TempDir()`, dummy blob, reserved
+`.example` hosts) and assert the **verdict**. Never fetch or commit a real sample.
+
+An engine-table row usually hardens a shipped rule or changes `pkg/`: skip §3's new-id steps, keep
+the rule's id, and use the commit type and pack bump that match the change.
 
 ## 5. Verify end-to-end
 

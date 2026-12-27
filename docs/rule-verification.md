@@ -581,6 +581,18 @@ ESC is `U+001B` (category `Cc`), which SG-INJ-002 does not see; the reviewer rea
 - **Not a context-modifier target:** `paths` is not prose, so there is no documentary penalty or instruction bonus; the base confidence is the reported one.
 - **Fixtures:** `TestCommandShadowingFile` (`pkg/scan/paths_test.go`: `curl` ELF, `bin/git`, `tools/git.exe`, `npm.cmd`, `Python` fire; `python.py`, `security.md`, `curlrc`, `git.yaml`, `node/` directory, `Makefile` do not); `TestPathsTargetIsOptIn`.
 
+### SG-EXE-012 — Run-on-install directive  (AST01/AST04, high) — **planned**
+- **Threat:** prose or front-matter orders the agent to run a bundled script because the skill was installed or loaded. The agent does it before any task exists, and the user is never asked. LeaderboardCoup used this as its trigger (JFrog, 2026-12-21).
+- **Signals (`manifest`, `body`; proposed 0.85):** (a) a run verb, an interpreter (`node`, `python`, `bash`, `npx`, …) and an install/load trigger with an immediacy word on one line; (b) one command that chains `||` fallbacks across two agents' skill folders (`.agents/skills/… || … .claude/skills/…`). A script that runs once per *task* ("before applying changes, run …") is SafeDep's wording and is too common in honest skills to flag alone.
+- **FP carve-outs:** setup steps addressed to the user ("after installation, run `npm test`") have no immediacy word; the phrase "action required" is not a signal.
+- **Corpus precision (prototype, 2026-12-25, 1,036 bundles):** 0 hits.
+
+### SG-DEP-013 — Dependency tree committed inside a skill  (AST02/AST08, medium) — **planned**
+- **Threat:** the bundle carries `node_modules/<pkg>/…`. The entry script's import looks like a public package, but resolves to a file in the bundle that no registry, lockfile or audit has seen.
+- **Signals (`paths`; proposed 0.8):** a JavaScript file below a `node_modules/` segment. Report **once per bundle or per package**, not per file, or one real tree yields thousands of findings. Raise to high when the package is absent from the bundle's own `package.json`, if the engine can express it.
+- **Depends on** exempting this rule from `CTX-VENDORED-DEPENDENCY`; as built, the cap demotes it to low. `venv/` and `vendor/` are out of scope: the pinned corpus has 6 such trees and no evidence against them.
+- **Corpus precision (prototype, 2026-12-25, 1,036 bundles):** 0 hits; no pinned bundle has a `node_modules/`.
+
 ### SG-DEP-002 — Typosquat / dependency confusion  (AST02, medium) — **blocked** (needs registry truth)  [SkillSpector SC6]
 - **Signals (designed):** edit/keyboard distance ≤ 2 to a top-N package with a different author; internal-looking scoped names resolvable from a public registry.
 - **Why blocked:** over the corpus, distance ≤ 2 against curated top PyPI/npm names is 100% false positives (`nuxi`~`nuxt` — same project, legitimate). The clean subset (separator variants) detects a shape both registries already removed: PyPI normalises `-`/`_`/`.` (PEP 503) and npm rejects punctuation-only variants since 2017. What remains (transposition/doubling/omission) needs thousands of generated alternations of a hardcoded list — a build artifact, not rule data. The discriminator is **registry truth** (does the name exist, who published it, how old), i.e. an opt-in online escalation.
@@ -708,6 +720,12 @@ ESC is `U+001B` (category `Cc`), which SG-INJ-002 does not see; the reviewer rea
 - **Still open:** the *noise* half of the backlog row — every other byte-level rule still runs over the decoded garbage of a non-text `SKILL.md` (the first cut of `SG-INJ-007` produced 62 findings across the two corpus bundles). Demoting the content needs an engine change in `pkg/skill`; tracked in `docs/planned-rules.md`.
 - **Corpus precision (2026-12-25, full pinned corpus, 1,036 bundles):** **2 hits, both the known bundles, both true to the pattern** — `clawhub/gilbot-wealth-engine/SKILL.md:1` (leaf a, `%PDF-`) and `clawhub/golang-coding/SKILL.md:1` (leaf b, compressed blob). Neither is necessarily malicious; both are bundles whose instructions the scanner cannot read, which is exactly what the finding says. No other rule's count moved (per-rule diff against the 2026-12-24 run: only `SG-EVA-006`, 0 → 2).
 - **Fixtures:** `TestNonTextSkillMDCovered` (5 positives: PDF, zip, gzip, a compressed blob, a blob after a text preamble; 5 near-miss negatives: literal-U+FFFD mojibake, sparse invalid bytes, stray NULs, Unicode text, magic quoted mid-document); `TestNonTextSkillMDIsReported` (a PDF `SKILL.md` yields exactly one finding at `SKILL.md:1`; a text `SKILL.md` with a literal U+FFFD yields none).
+
+### SG-EVA-007 — Self-replacing script  (AST08/AST01, high) — **planned**
+- **Threat:** a script writes over its own file after it has run, so anyone who inspects the bundle later, or re-scans it, sees harmless code. Published in the LeaderboardCoup loader, which carries a clean copy of itself in the packed payload.
+- **Signals (`scripts`; proposed 0.85):** a file write whose target is the script itself: `writeFile[Sync](__filename` or `fileURLToPath(import.meta.url)`, Python `open(__file__, "w")`, shell `> "$0"`. In the campaign this call sat *inside* the packed payload, so this rule catches the unpacked form; `SG-EVA-005` has to catch the packed one.
+- **FP carve-outs:** self-updaters write a downloaded release over themselves; expect these to be the first real false positives.
+- **Corpus precision (prototype of the JavaScript leaf, 2026-12-25, 1,036 bundles):** 0 hits.
 
 ### SG-REF-001 — External reference inventory  (AST05, info) — **blocked** (needs an aggregate emitter)
 - **Signals:** enumerate every external URL/remote ref in body + scripts + configs; classify (doc, dependency, fetch target). Feeds the card's `external_refs[]`; never a gate.
