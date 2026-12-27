@@ -241,6 +241,54 @@ func TestFileCacheCorruptEntryIsAMiss(t *testing.T) {
 	}
 }
 
+// TestFileCacheMissesOnChangedRules: the on-disk cache outlives the binary, so
+// an entry written under other built-in rules must not answer for these ones.
+func TestFileCacheMissesOnChangedRules(t *testing.T) {
+	fc, err := NewFileCache(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewFileCache: %v", err)
+	}
+	path := fixture(t, "benign")
+	guardHit := func() bool {
+		t.Helper()
+		d, err := Guard(path, Options{Cache: fc})
+		if err != nil {
+			t.Fatalf("Guard: %v", err)
+		}
+		return d.CacheHit
+	}
+
+	current := builtinDigest
+	t.Cleanup(func() { builtinDigest = current })
+	builtinDigest = func() string { return "an older binary's packs" }
+	guardHit()
+	if !guardHit() {
+		t.Fatal("unchanged rules did not hit; the miss below would prove nothing")
+	}
+	builtinDigest = current
+	if guardHit() {
+		t.Fatal("a decision made under different rules was served from cache")
+	}
+}
+
+// TestCacheKeySeparatesCustomRules: two caller-supplied sets of the same size
+// used to share a key.
+func TestCacheKeySeparatesCustomRules(t *testing.T) {
+	key := func(re string) string {
+		p, err := rules.LoadPack([]byte("apiVersion: " + rules.APIVersion + "\nname: x\nrules:\n  - id: X-1\n    severity: high\n    match: {regex: '" + re + "'}\n"))
+		if err != nil {
+			t.Fatalf("LoadPack: %v", err)
+		}
+		return CacheKey("sha256:0", policy.Default(), Options{Rules: p.Rules})
+	}
+	if key("abc") != key("abc") {
+		t.Error("equal rule sets got different keys")
+	}
+	if key("abc") == key("abd") {
+		t.Error("different rule sets of the same size share a key")
+	}
+}
+
 func TestNilCacheIsNotAnError(t *testing.T) {
 	d, err := Guard(fixture(t, "benign"), Options{})
 	if err != nil {

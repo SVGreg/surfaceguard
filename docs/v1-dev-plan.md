@@ -95,7 +95,7 @@ write) inside a bundle's scripts, across files, offline and without running anyt
 
 | ID | Task | Status | Deps | PR |
 |---|---|---|---|---|
-| M6-11 | `guard`'s decision cache misses when the rules change | todo | — | |
+| M6-11 | `guard`'s decision cache misses when the rules change | in-progress | — | |
 | M6-10 | Spike: rule ids, parser choice, false-positive model → `docs/design-note-taint.md` | todo | — | |
 | M6-12 | Fixture corpora: known-malicious, evasion and known-good flows | todo | M6-10 | |
 | M6-01 | Source / sink / sanitizer model in YAML, and the propagation core | todo | M6-10 | |
@@ -139,8 +139,8 @@ the cache it **denies** on `SG-EVA-006`. The Claude Code hook caches on disk by 
 does not reach a skill that was already cached and has not changed. This affects every new rule, not only M6.
 **Goal.** A decision is reused only by a build that would reach it the same way.
 **Deliverables.** The key includes an identity for the detection logic: a digest of the embedded pack bytes
-(which moves even if a `version:` bump is forgotten) and a scan-engine revision constant for Go-side changes,
-with a comment saying when to bump it. Caller-supplied rules get a real digest or are documented as
+(which moves even if a `version:` bump is forgotten) and, for Go-side changes, the build info the toolchain
+records (amended: the card first asked for a revision constant, which someone would have to remember to bump). Caller-supplied rules get a real digest or are documented as
 uncacheable. Bump the key prefix so existing entries miss once. Correct the `guard --help` text and the
 README sentence that lists what the key covers.
 **Acceptance.** A test primes a `FileCache` under one rule identity and gets a miss under another; a test

@@ -154,7 +154,7 @@ discover skill dir ──► merkle_root := hash(bundle)
 on every session start / skill reload: recompute merkle_root; root changed ⇒ cache miss ⇒ full re-guard
 ```
 
-- **Verdict cache is keyed by merkle_root**, so any content change (rug-pull, update drift — AST07) automatically forces re-evaluation, and unchanged skills cost one hash pass (~ms) per session.
+- **Verdict cache is keyed by merkle_root**, plus the policy, the rule packs and the build (an upgrade must re-judge unchanged skills), so any content change (rug-pull, update drift — AST07) automatically forces re-evaluation, and unchanged skills cost one hash pass (~ms) per session.
 - Concrete wiring per SDK in §11. Latency budget: static+secret+provenance guard on a typical skill ≤ 150 ms cold, ≤ 5 ms cached.
 
 ### 3.6 Flow E — Security lead: org policy, trust roster, fleet inventory, multi-scanner review

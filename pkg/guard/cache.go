@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 
 	"github.com/SVGreg/surfaceguard/pkg/attest"
 	"github.com/SVGreg/surfaceguard/pkg/attest/oms"
 	"github.com/SVGreg/surfaceguard/pkg/model"
 	"github.com/SVGreg/surfaceguard/pkg/policy"
+	"github.com/SVGreg/surfaceguard/pkg/rules"
 )
 
 // Verdict caching for the load-time path.
@@ -37,8 +39,8 @@ type Cache interface {
 }
 
 // CacheKey identifies a decision by everything that could change it: the
-// bundle's content hash, a digest of the policy, and the options that alter
-// what is even examined.
+// bundle's content hash, a digest of the policy, the options that alter what is
+// even examined, and the rules and build that did the judging.
 //
 // SkipScan is in the key because a decision made without scanning is not the
 // same answer as one made with it — reusing the cheap answer for a full request
@@ -46,18 +48,44 @@ type Cache interface {
 //
 // PolicyDir is in the key because trust.roots paths are resolved against it:
 // one policy file in two directories can name two different root sets.
+//
+// The rules and the build are in the key because the on-disk cache outlives the
+// binary. Without them an upgrade that added a detection kept serving the old
+// binary's allow for every skill whose bytes had not changed.
 func CacheKey(contentHash string, pol policy.Policy, opt Options) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "v2\x00%s\x00%t\x00%s\x00%s\x00", contentHash, opt.SkipScan, mode(opt), absDir(opt.PolicyDir))
+	fmt.Fprintf(h, "v3\x00%s\x00%t\x00%s\x00%s\x00", contentHash, opt.SkipScan, mode(opt), absDir(opt.PolicyDir))
 	h.Write(policyDigest(pol))
-	// A caller supplying its own rules is not running the built-in set, so its
-	// decisions must not be served to a caller who is. The count is a weak
-	// discriminator, but the alternative — hashing every compiled rule — costs
-	// more than the lookup saves; callers overriding rules are rare and can
-	// pass their own cache.
-	fmt.Fprintf(h, "rules:%d,ctx:%d", len(opt.Rules), len(opt.Contexts))
+	fmt.Fprintf(h, "\x00build:%s\x00rules:%s", buildIdentity(), ruleIdentity(opt))
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+// builtinDigest is a variable so a test can stand in for a different binary.
+var builtinDigest = rules.BuiltinDigest
+
+// ruleIdentity names the rule set Guard will scan with. It follows Guard's own
+// choice: nil Rules means the built-ins, and then Contexts is ignored too.
+func ruleIdentity(opt Options) string {
+	if opt.Rules == nil {
+		return "builtin:" + builtinDigest()
+	}
+	return "custom:" + rules.Digest(opt.Rules, opt.Contexts)
+}
+
+// buildIdentity covers the Go half of a decision (parsing, matching, scoring,
+// verification), which no pack digest sees. It is whatever the toolchain
+// recorded: module version, VCS revision, dependencies. Deriving it means there
+// is no constant to forget; the cost is one recomputed decision per skill after
+// an upgrade. Two builds of one commit with different uncommitted edits look
+// alike, so clear the cache when developing this package.
+var buildIdentity = sync.OnceValue(func() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	sum := sha256.Sum256([]byte(info.String()))
+	return hex.EncodeToString(sum[:])
+})
 
 func absDir(dir string) string {
 	if abs, err := filepath.Abs(resolvePolicyDir(dir)); err == nil {
