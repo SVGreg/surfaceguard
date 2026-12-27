@@ -74,6 +74,7 @@ func TestContextRuleRejectsInertFields(t *testing.T) {
 		"suppress on context": strings.Replace(ctxPack, "    title: t\n", "    title: t\n    suppress: ['x']\n", 1),
 		"effect on detection": strings.Replace(ctxPack, "kind: context", "severity: high", 1),
 		"bad max_severity":    strings.Replace(ctxPack, "max_severity: low", "max_severity: mild", 1),
+		"bad except_rules":    strings.Replace(ctxPack, "max_severity: low", "max_severity: low\n      except_rules: [SG-EVA-5]", 1),
 	}
 	for name, src := range cases {
 		if _, err := LoadPack([]byte(src)); err == nil {
@@ -107,6 +108,33 @@ func TestBuiltinContextPackLoads(t *testing.T) {
 	}
 	if total == 0 {
 		t.Fatal("no context rules loaded — the context pack is not being embedded")
+	}
+}
+
+// TestContextExceptRulesNameRealDetections: an except_rules entry that names no
+// loaded detection is inert — the rule it meant to exempt stays capped, which
+// for CTX-VENDORED-DEPENDENCY means a payload under node_modules/ stays low.
+func TestContextExceptRulesNameRealDetections(t *testing.T) {
+	packs, err := Builtin()
+	if err != nil {
+		t.Fatalf("Builtin: %v", err)
+	}
+	ids := map[string]bool{}
+	for _, r := range AllRules(packs) {
+		ids[r.ID] = true
+	}
+	for _, c := range AllContexts(packs) {
+		for _, id := range c.ExceptRules {
+			if !ids[id] {
+				t.Errorf("%s: except_rules names %s, which no built-in pack defines", c.ID, id)
+			}
+			if !c.Exempts(id) {
+				t.Errorf("%s: Exempts(%s) = false", c.ID, id)
+			}
+		}
+		if c.Exempts("SG-EXE-001") {
+			t.Errorf("%s exempts SG-EXE-001: minified libraries produce it (#293)", c.ID)
+		}
 	}
 }
 

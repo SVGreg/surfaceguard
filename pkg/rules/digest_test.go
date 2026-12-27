@@ -72,6 +72,7 @@ func TestDigestSeparatesRuleContent(t *testing.T) {
 		{"[scripts]", "[body]"},
 		{"'^vendor/'", "'^lib/'"},
 		{"max_severity: low", "max_severity: medium"},
+		{"max_severity: low", "max_severity: low, except_rules: [SG-EVA-005]"},
 	} {
 		if digestOf(t, strings.Replace(digestPack, edit[0], edit[1], 1)) == base {
 			t.Errorf("changing %s to %s left the digest unchanged", edit[0], edit[1])
@@ -85,7 +86,7 @@ func TestDigestCoversEveryField(t *testing.T) {
 	for _, c := range []struct {
 		v    any
 		want int
-	}{{Rule{}, 13}, {Condition{}, 13}, {ContextRule{}, 10}, {homoglyphCond{}, 2}} {
+	}{{Rule{}, 13}, {Condition{}, 13}, {ContextRule{}, 11}, {homoglyphCond{}, 2}} {
 		if got := reflect.TypeOf(c.v).NumField(); got != c.want {
 			t.Errorf("%T has %d fields, digest.go was written for %d: cover the new field, then update this count", c.v, got, c.want)
 		}

@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: context
-version: 1.0.4
+version: 1.1.0
 description: >
   Context rules — they emit no finding of their own and instead cap the severity
   of findings anchored in their span (docs/design-note-demotion.md §4).
@@ -129,6 +129,15 @@ rules:
       - '(^|/)(node_modules|bower_components|jspm_packages|site-packages|dist-packages|__pypackages__|\.?venv|_?vendor)/'
     effect:
       max_severity: low
+      # Packing and concealment are not things library code does. A finding
+      # from these rules under node_modules/ is the payload, not the library,
+      # so it keeps its severity (the December 2026 skills.sh campaign hid its
+      # loader in a committed node_modules/). SG-EXE-001 is deliberately not
+      # here: minified libraries call `new Function`, which is why the cap
+      # exists (#293). A rule joins this list only when ordinary vendored code
+      # does not produce it — re-measure the pinned bundles that ship vendored
+      # trees before adding one.
+      except_rules: [SG-EVA-001, SG-EVA-002, SG-EVA-005]
     targets: [body, scripts, configs]
     rationale: >
       The file sits in a vendored dependency tree (node_modules/, site-packages/,
@@ -139,4 +148,6 @@ rules:
       one vendored venv/ produced all 78 findings of a bundle whose own files
       were clean). It is capped, not skipped: a payload hidden in node_modules/
       stays in the report and the JSON, because a directory nobody reads is
-      exactly where a skipped path would become a bypass (issue #187).
+      exactly where a skipped path would become a bypass (issue #187). Packing
+      and concealment rules (SG-EVA-001/002/005) are exempt and keep their
+      severity there: library code does not ship a packed decode-and-run blob.

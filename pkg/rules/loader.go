@@ -52,6 +52,9 @@ type ruleDTO struct {
 type effectDTO struct {
 	MaxSeverity string   `yaml:"max_severity"`
 	Layers      []string `yaml:"layers"`
+	// ExceptRules lists detection ids the cap never applies to; see
+	// ContextRule.ExceptRules.
+	ExceptRules []string `yaml:"except_rules"`
 }
 
 type condDTO struct {
@@ -134,6 +137,9 @@ func LoadPack(data []byte) (*Pack, error) {
 // not accept `severity`, `confidence` or `suppress`: a context rule emits
 // nothing, so those fields would be inert, and an inert field that looks
 // meaningful is how the `scoring:` key became a load error in PR #125.
+// detectionID is the shape of a built-in or external detection rule id.
+var detectionID = regexp.MustCompile(`^SG-[A-Z]+-[0-9]{3}$`)
+
 func compileContext(rd ruleDTO) (*ContextRule, error) {
 	if rd.ID == "" {
 		return nil, fmt.Errorf("missing id")
@@ -165,6 +171,14 @@ func compileContext(rd ruleDTO) (*ContextRule, error) {
 			return nil, fmt.Errorf("unknown effect.layers value %q (want content, code, provenance or drift)", l)
 		}
 	}
+	for _, id := range rd.Effect.ExceptRules {
+		// A typo here would load fine and silently keep capping the rule it
+		// meant to exempt, so the shape is checked. Existence is not: the id
+		// may live in another pack, loaded in any order.
+		if !detectionID.MatchString(id) {
+			return nil, fmt.Errorf("effect.except_rules: %q is not a detection id (want SG-<FAMILY>-<NNN>)", id)
+		}
+	}
 	if rd.Severity != "" || rd.Confidence != 0 || len(rd.Suppress) > 0 {
 		return nil, fmt.Errorf("severity/confidence/suppress are meaningless on a context rule")
 	}
@@ -193,6 +207,7 @@ func compileContext(rd ruleDTO) (*ContextRule, error) {
 		Scope:       scope,
 		MaxSeverity: max,
 		Layers:      rd.Effect.Layers,
+		ExceptRules: rd.Effect.ExceptRules,
 		Targets:     rd.Targets,
 		Rationale:   rd.Rationale,
 		paths:       paths,
