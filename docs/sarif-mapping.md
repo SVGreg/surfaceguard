@@ -17,7 +17,7 @@ sarifLog
 └── runs[0]
     ├── tool.driver         name, version, informationUri, rules[]
     ├── taxonomies[0]       OWASP Agentic Skills Top 10 (AST01–AST10)
-    ├── originalUriBaseIds  SRCROOT → the scanned path
+    ├── originalUriBaseIds  SRCROOT → what URIs are relative to
     ├── results[]           one per finding, waived ones included but suppressed
     └── properties          verdict, risk_score, risk_tier, counts
 ```
@@ -50,7 +50,7 @@ the judgment rather than a quietly lower number.
 |---|---|
 | `ruleId` / `ruleIndex` | `Finding.RuleID`, resolved against the sorted `rules[]` |
 | `message.text` | `Finding.Title` |
-| `locations[].physicalLocation.artifactLocation.uri` | `Finding.File`, **bundle-relative**, with `uriBaseId: "SRCROOT"` |
+| `locations[].physicalLocation.artifactLocation.uri` | `Finding.File` behind the scanned path, relative to the working directory, with `uriBaseId: "SRCROOT"` ([details](#artifact-uris)) |
 | `locations[].physicalLocation.region.startLine` / `endLine` | `Finding.StartLine` / `EndLine` (`endLine` omitted when equal) |
 | `region.startColumn` / `endColumn` | `Finding.Column` / `EndColumn` — 1-based characters, `endColumn` exclusive per the SARIF spec, both omitted when the finding carries no column |
 | `region.snippet.text` | `Finding.LineText`, the matched source line, omitted when empty |
@@ -137,14 +137,28 @@ it by hand, put `continue-on-error: true` on the scan step, upload, then assert
 the outcome — otherwise a failing scan never delivers the findings that explain
 the failure.
 
-## Known limitation — artifact URIs
+## Artifact URIs
 
-`Finding.File` is relative to the **scanned bundle**, not the repository root, so
-a bundle scanned at `./skills/foo` reports `SKILL.md`. The scanned path is
-recorded in `originalUriBaseIds.SRCROOT`, which is the SARIF-standard way to
-resolve it, but whether GitHub's uploader honours that base is unconfirmed —
-tracked as **M3-09** in `docs/v1-dev-plan.md`. Scanning from the repository root
-avoids the question entirely.
+`Finding.File` is relative to the scanned bundle; the JSON output keeps it that way. In SARIF the CLI puts the
+scanned path in front of it, relative to the **working directory**: scanning `./skills/foo` reports
+`skills/foo/SKILL.md`. `originalUriBaseIds.SRCROOT` is then `./`.
+
+The path has to be in the URI because GitHub code scanning ignores `originalUriBaseIds`. Measured on 2026-12-27
+with a real upload of the same two results in three forms:
+
+| `SRCROOT` | `uri` | Path GitHub recorded |
+|---|---|---|
+| `testdata/malicious` | `SKILL.md` | `SKILL.md` (no such file) |
+| `testdata/malicious/` | `SKILL.md` | `SKILL.md` (no such file) |
+| `./` | `testdata/malicious/SKILL.md` | `testdata/malicious/SKILL.md` |
+
+- **Run the scan from the repository root**, as the action does. A step that changes `working-directory` gets
+  paths relative to that directory, which GitHub cannot link.
+- A path **outside** the working directory has no repository-relative form. Its URIs stay relative to the
+  scanned path, recorded in `SRCROOT`.
+- A single file scanned under a name other than `SKILL.md` is still reported as `SKILL.md`.
+- Fingerprints do not include the added prefix.
+- Library callers set `report.Options.URIPrefix`; without it, URIs stay relative to `Source`.
 
 ## Many bundles in one log
 
@@ -153,13 +167,12 @@ When `scan` covers more than one bundle (a folder of skills, several paths, or
 as a single code-scanning analysis. Several runs under one category would
 overwrite each other.
 
-- **URIs are relative to the discovery root**, and `originalUriBaseIds.SRCROOT`
-  records that root. A finding in `skills/foo/SKILL.md` carries that whole path,
-  not `SKILL.md`. That is also why scanning the repository root sidesteps the
-  single-bundle limitation above.
+- **URIs follow the same rule as a single bundle** ([above](#artifact-uris)):
+  they start at the working directory, so a finding in `skills/foo/SKILL.md`
+  carries that whole path whether the scan was given `.` or `skills`.
 - **Every result carries `properties.bundle`**, the bundle's directory relative
   to the root. It still identifies the skill when a finding has no location.
-- **Fingerprints hash the root-relative path**, so the same rule and excerpt in
+- **Fingerprints hash the path relative to the discovery root**, so the same rule and excerpt in
   two bundles stay two alerts.
 - **`tool.driver.rules[]` lists each rule once** for the whole set.
 - **A bundle that could not be loaded** has no results. It is reported in

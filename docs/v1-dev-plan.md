@@ -68,7 +68,8 @@ Applies to **every** task; `sg-develop` checks it before opening any PR. From ro
 | ID | Task | Status | Deps | PR |
 |---|---|---|---|---|
 | M3-08 | Public demo repo showing findings in the Security tab | owner | M3-06 | |
-| M3-09 | Artifact URIs resolvable from the repo workspace (GitHub alert linking) | todo | M3-06 | |
+| M3-09 | Artifact URIs resolvable from the repo workspace (GitHub alert linking) | in-progress | M3-06 | |
+| M3-10 | Action uploads with `codeql-action/upload-sarif@v4` | todo | — | |
 
 ### M3-09 — Repo-workspace-relative artifact URIs
 **Why this exists.** Findings carry **bundle**-relative paths (`SKILL.md`, `scripts/setup.sh`), not
@@ -80,6 +81,13 @@ confirmed against a real upload, not assumed.
 is ignored, prefix result URIs with the scanned path (an emitter option, not a change to
 `Finding.File`, which stays bundle-relative for the JSON contract).
 **Acceptance.** An alert in the Security tab links to the correct file in the repo tree.
+
+### M3-10 — Move the upload step to CodeQL Action v4
+**Why this exists.** Follow-up from M3-09: its real upload printed GitHub's notice that CodeQL Action v3 is
+deprecated in December 2026. `action.yml` pins `upload-sarif@v3`, so every consumer of our action sees it.
+**Deliverables.** `@v4` in `action.yml` and anywhere else the repo or README shows v3.
+**Acceptance.** `grep -rn 'codeql-action.*@v3' action.yml .github README.md docs` finds nothing outside this card, and a real
+upload with v4 records alerts.
 
 ### M3-08 — Public demo (owner)
 **Goal.** Close out M3 publicly.
@@ -95,7 +103,7 @@ write) inside a bundle's scripts, across files, offline and without running anyt
 
 | ID | Task | Status | Deps | PR |
 |---|---|---|---|---|
-| M6-11 | `guard`'s decision cache misses when the rules change | in-progress | — | #480 |
+| M6-11 | `guard`'s decision cache misses when the rules change | done | — | #480 |
 | M6-10 | Spike: rule ids, parser choice, false-positive model → `docs/design-note-taint.md` | todo | — | |
 | M6-12 | Fixture corpora: known-malicious, evasion and known-good flows | todo | M6-10 | |
 | M6-01 | Source / sink / sanitizer model in YAML, and the propagation core | todo | M6-10 | |

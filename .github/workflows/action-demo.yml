@@ -66,12 +66,18 @@ jobs:
             || { echo "expected verdict fail, got '${{ steps.malicious.outputs.verdict }}'"; exit 1; }
           test -s malicious.sarif || { echo "no SARIF was written"; exit 1; }
           python3 - <<'PY'
-          import json
+          import json, os
           log = json.load(open("malicious.sarif"))
           run = log["runs"][0]
           assert log["version"] == "2.1.0", log["version"]
           assert run["results"], "no results in the SARIF log"
           assert len(run["taxonomies"][0]["taxa"]) == 10
+          # Code scanning resolves URIs against the checkout and ignores
+          # SRCROOT, so each one must name a real file from here.
+          for r in run["results"]:
+              for loc in r.get("locations", []):
+                  uri = loc["physicalLocation"]["artifactLocation"]["uri"]
+                  assert os.path.exists(uri), uri
           print(f"{len(run['results'])} results, verdict {run['properties']['verdict']}")
           PY
 
@@ -95,7 +101,7 @@ jobs:
 
       # A repository of skills: the action pointed at a folder that is not
       # itself a skill must discover every bundle below it and fail on the
-      # worst one, in one SARIF run whose URIs stay relative to that folder.
+      # worst one, in one SARIF run whose URIs start at the repository root.
       - name: Scan a folder holding several skills
         id: multi
         continue-on-error: true
@@ -122,8 +128,8 @@ jobs:
           for r in run["results"]:
               for loc in r.get("locations", []):
                   uri = loc["physicalLocation"]["artifactLocation"]["uri"]
-                  assert uri.startswith(("benign/", "malicious/")), uri
-                  assert os.path.exists(os.path.join("testdata", uri)), uri
+                  assert uri.startswith(("testdata/benign/", "testdata/malicious/")), uri
+                  assert os.path.exists(uri), uri
           print(f"{props['bundles']} bundles, {len(run['results'])} results, verdict {props['verdict']}")
           PY
 

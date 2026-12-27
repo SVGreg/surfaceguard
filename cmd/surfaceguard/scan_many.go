@@ -112,7 +112,8 @@ func runMultiScan(paths []string, o multiScanOpts) error {
 	opt := report.Options{
 		NoColor: o.noColor || o.out != "" || report.ColorDisabled(w),
 		Verbose: o.verbose, Source: source, Version: Version,
-		Width: terminalWidth(w),
+		URIPrefix: uriPrefix(source),
+		Width:     terminalWidth(w),
 	}
 	sw := &stickyWriter{w: w}
 	if err := emitMulti(sw, m, o.format, opt); err != nil {
