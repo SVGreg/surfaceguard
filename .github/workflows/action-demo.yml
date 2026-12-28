@@ -24,6 +24,12 @@ on:
 permissions:
   contents: read
 
+# A new commit on a pull request cancels the run for the previous one. Every
+# other run gets a group of its own, so nothing on main is ever cancelled.
+concurrency:
+  group: action-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   gate:
     name: gate + SARIF artifact
@@ -169,10 +175,14 @@ jobs:
 
   # Decides whether the install jobs below need macOS. GitHub's macOS pool is
   # often out of capacity: the job waits 15 minutes, is never given a runner,
-  # and turns the run red without executing a step. Those jobs install an
-  # already published release, so an ordinary commit cannot change their result.
-  # macOS runs only when it can: the installer changed, a release was just
-  # published, or someone asked. Ubuntu always runs.
+  # and turns the run red without executing a step. So macOS never runs on a
+  # pull request or a push to main, where that would block a merge. It runs
+  # after a release is published, which is when a broken macOS asset can first
+  # appear, and on a manual run. After changing install.sh or the install step
+  # in action.yml, start one on the branch:
+  #   gh workflow run action-demo.yml --ref <branch>
+  # (that also uploads the fixture findings, see code-scanning below).
+  # Ubuntu always runs.
   plan:
     name: choose install platforms
     # After `release`, only if it succeeded: a failed release has no assets
@@ -181,16 +191,10 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
       actions: read   # to see whether the `release` run published anything
     outputs:
       os: ${{ steps.os.outputs.os }}
     steps:
-      # Depth 2: HEAD^1 is the base of a pull request's merge commit, and the
-      # previous main on a push.
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 2 }
-
       - name: Choose the platforms
         id: os
         env:
@@ -207,11 +211,6 @@ jobs:
               published=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN/jobs" \
                 --jq 'any(.jobs[]; .name == "goreleaser" and .conclusion == "success")')
               if [ "$published" = "true" ]; then macos=true; fi
-              ;;
-            *)
-              # Any non-zero status, including a git error, keeps macOS in.
-              git diff --quiet HEAD^1 HEAD -- action.yml install.sh .goreleaser.yaml \
-                .github/workflows/action-demo.yml .github/workflows/release.yml || macos=true
               ;;
           esac
           if [ "$macos" = "true" ]; then
