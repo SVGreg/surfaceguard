@@ -81,7 +81,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # Fail-open by default so a broken hook never bricks the agent; enforce
     # deployments should set this to "deny".
     "on_error": "allow",
-    # Seconds to wait for `surfaceguard guard`. The legacy key
+    # Seconds to wait for `surfaceguard guard`, which is told to answer within
+    # three quarters of it: a skill too big to check in time is then a deny, not
+    # a hook error that on_error may allow (issue #429). The legacy key
     # "verify_timeout_seconds" is still honoured (see _timeout).
     "timeout_seconds": 20,
     # Decision cache directory. "-" means the user cache dir, "" disables it.
@@ -482,6 +484,18 @@ def _timeout(cfg: Dict[str, Any]) -> int:
     return int(cfg.get("timeout_seconds", cfg.get("verify_timeout_seconds", 20)))
 
 
+def guard_env(cfg: Dict[str, Any]) -> Dict[str, str]:
+    """Environment for the gate, carrying its own time limit.
+
+    The limit must be shorter than this hook's wait, or the hook gives up first
+    and on_error decides. Passed as a variable because a binary that predates it
+    ignores it, while an unknown flag would be a usage error. Set
+    unconditionally, so a value from the project's settings cannot loosen it.
+    """
+    limit_ms = max(1, int(_timeout(cfg) * 750))
+    return dict(os.environ, SURFACEGUARD_GUARD_TIMEOUT=f"{limit_ms}ms")
+
+
 def guard_command(cfg: Dict[str, Any], bundle: str) -> List[str]:
     """Build the `surfaceguard guard` argv. Pure, so the tests can read it."""
     bin_path = shutil.which(expand(cfg["surfaceguard_bin"])) or expand(cfg["surfaceguard_bin"])
@@ -520,7 +534,7 @@ def run_guard(cfg: Dict[str, Any], bundle: str) -> Tuple[int, str, str]:
     """
     proc = subprocess.run(
         guard_command(cfg, bundle), capture_output=True, text=True,
-        timeout=_timeout(cfg),
+        timeout=_timeout(cfg), env=guard_env(cfg),
     )
     return proc.returncode, proc.stdout, proc.stderr
 

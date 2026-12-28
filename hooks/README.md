@@ -99,7 +99,21 @@ Two orthogonal knobs:
   setting or an upgrade is a miss. This is what keeps a skill call off
   the cold scan path (~270 ms) on every invocation.
 - **`timeout_seconds`** (default 20) — how long to wait for the gate. The old
-  name `verify_timeout_seconds` is still honoured.
+  name `verify_timeout_seconds` is still honoured. The gate is told to answer within
+  three quarters of this (15 s), and **denies** a skill it cannot check in that time, so
+  `on_error` does not decide for a skill that is simply too big. If the gate gives no answer
+  at all, for example on an overloaded machine, `on_error` still applies. Keep this below
+  the `timeout` in `settings.json` (30 s in the snippet), or Claude Code stops the hook first.
+
+  To admit a large skill you trust, check it once without a limit, with the policy the hook
+  uses. The hook then reads that decision from the cache until the skill, the policy or the
+  binary changes:
+
+  ```sh
+  surfaceguard guard .claude/skills/<name> --timeout 0 --cache-dir - --policy .surfaceguard.yaml
+  ```
+
+  Leave out `--policy` if the project has no `.surfaceguard.yaml`.
 
 **Plugin skills** (`plugin:skill`, e.g. `discord:access`) are resolved through
 `plugin_roots` (default `${CLAUDE_CODE_PLUGIN_CACHE_DIR:-~/.claude/plugins}`): the

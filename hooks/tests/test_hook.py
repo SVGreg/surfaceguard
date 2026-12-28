@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -127,6 +128,17 @@ class TestTimeout(unittest.TestCase):
 
     def test_default(self):
         self.assertEqual(hook._timeout({}), 20)
+
+    def test_gate_answers_before_the_hook_gives_up(self):
+        # Issue #429: if the hook's wait ends first, on_error decides, and its
+        # default allows the skill.
+        for seconds, limit in ((20, "15000ms"), (4, "3000ms"), (0, "1ms")):
+            env = hook.guard_env({"timeout_seconds": seconds})
+            self.assertEqual(env["SURFACEGUARD_GUARD_TIMEOUT"], limit)
+
+    def test_inherited_limit_is_replaced(self):
+        with mock.patch.dict(os.environ, {"SURFACEGUARD_GUARD_TIMEOUT": "24h"}):
+            self.assertEqual(hook.guard_env({})["SURFACEGUARD_GUARD_TIMEOUT"], "15000ms")
 
 
 class TestConfigDiscovery(unittest.TestCase):

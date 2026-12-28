@@ -510,7 +510,7 @@ deny  scan verdict: fail (critical findings, risk 100/100)
 |---------|---------|------|
 | `allow` | nothing policy gates on | `0` |
 | `warn` | proceed, but a human should look — a warn verdict, or a missing attestation under a policy that only warns | `0` |
-| `deny` | do not load — the scan verdict failed, or verification did | `1` |
+| `deny` | do not load — the scan verdict failed, verification did, or the check ran out of time | `1` |
 
 **Provenance outranks the verdict.** A signature that does not match its
 content, does not verify, or comes from a revoked key denies whatever the scan
@@ -524,6 +524,13 @@ misleading.
 | `--policy` | policy file with thresholds and the trust roster |
 | `--cache-dir` | cache decisions in this directory (`-` for the user cache dir) |
 | `--no-scan` | decide on provenance alone |
+| `--timeout` | deny when the check takes longer than this (default `15s`, `0` for no limit); `SURFACEGUARD_GUARD_TIMEOUT` sets it when the flag is absent |
+
+**Time limit.** A skill that cannot be checked in time is denied, so padding a skill with
+bulk does not get it past the gate. The JSON then has `timed_out: true` and says nothing else
+about the skill, and the answer is not cached. To admit a large skill you trust, run `guard`
+once with `--timeout 0` and the same `--policy` and `--cache-dir` your gate uses: later calls
+are served that full decision until a byte changes.
 
 **Caching** keys on the following:
 - the bundle's content hash
@@ -1177,6 +1184,10 @@ func main() {
 	}
 }
 ```
+
+A library call has no time limit unless you set one. In front of a model, set
+`Options.Timeout` (the CLI uses `guard.DefaultTimeout`, 15 s): running out is a `Deny` with
+`TimedOut` set, not an error.
 
 `guard.ModeInstall` makes the same call stricter for an install step, and
 `Options.Rules`/`Options.Contexts` let a long-lived host compile the rule packs

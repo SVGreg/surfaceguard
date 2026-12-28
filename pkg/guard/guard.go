@@ -14,6 +14,7 @@
 package guard
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -101,6 +102,11 @@ type Decision struct {
 	// tell "nothing found" from "nothing looked".
 	Scanned bool `json:"scanned"`
 
+	// TimedOut is true when Options.Timeout ran out before the skill had been
+	// judged. The outcome is then Deny, and every field about the bundle
+	// (content hash, verdict, signature, capabilities) is unset, not negative.
+	TimedOut bool `json:"timed_out,omitempty"`
+
 	// CacheHit reports that this decision was served from a cache rather than
 	// recomputed. It is not part of the decision — the same bytes under the
 	// same policy yield the same answer either way — but a caller measuring
@@ -151,7 +157,21 @@ type Options struct {
 	Cache Cache
 	// Mode selects the gate. Zero value is ModeLoad.
 	Mode Mode
+	// Timeout bounds the whole call. Scan time grows with bundle size, so
+	// padding can hold a gate past the point where its caller gives up, and a
+	// caller that gives up usually loads the skill (#429). Running out is
+	// therefore a Deny with TimedOut set, not an error. It is never cached,
+	// since it says as much about the machine as about the skill.
+	//
+	// Zero or less means no limit. After a timeout, work already running may
+	// continue briefly in the background, so do not modify Policy, Rules or
+	// Contexts straight afterwards.
+	Timeout time.Duration
 }
+
+// DefaultTimeout is the limit `surfaceguard guard` applies. It sits below the
+// Claude Code hook's own 20 s wait, so the gate answers before the hook gives up.
+const DefaultTimeout = 15 * time.Second
 
 // Guard loads, verifies and scans a skill, and returns one decision.
 //
@@ -160,6 +180,41 @@ type Options struct {
 // gate that disagreed with the CLI would mean a skill that passes CI is blocked
 // at load, or worse, the reverse).
 func Guard(path string, opt Options) (*Decision, error) {
+	if opt.Timeout <= 0 {
+		return guard(context.Background(), path, opt)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), opt.Timeout)
+	defer cancel()
+
+	type result struct {
+		d   *Decision
+		err error
+	}
+	// The work runs apart from the wait because its longest step, one regex over
+	// a file of up to 16 MiB, cannot be interrupted.
+	done := make(chan result, 1)
+	go func() {
+		d, err := guard(ctx, path, opt)
+		done <- result{d, err}
+	}()
+	select {
+	case r := <-done:
+		if !errors.Is(r.err, context.DeadlineExceeded) {
+			return r.d, r.err
+		}
+	case <-ctx.Done():
+	}
+	return &Decision{
+		Outcome:  Deny,
+		Reason:   fmt.Sprintf("check did not finish within %s, so this skill was not fully checked; a very large skill needs a longer time limit", opt.Timeout),
+		Path:     path,
+		Mode:     mode(opt),
+		TimedOut: true,
+	}, nil
+}
+
+// guard does the work of Guard. It returns ctx's error if ctx ends first.
+func guard(ctx context.Context, path string, opt Options) (*Decision, error) {
 	pol := opt.Policy
 	if pol.APIVersion == "" && pol.FailOn == "" {
 		pol = policy.Default()
@@ -221,7 +276,10 @@ func Guard(path string, opt Options) (*Decision, error) {
 			}
 			rs, cs = rules.AllRules(packs), rules.AllContexts(packs)
 		}
-		rep := scan.New(rs, pol).WithContexts(cs).Scan(b)
+		rep, err := scan.New(rs, pol).WithContexts(cs).ScanContext(ctx, b)
+		if err != nil {
+			return nil, err
+		}
 		d.Scanned = true
 		d.Verdict, d.RiskScore, d.RiskTier = rep.Verdict, rep.RiskScore, rep.RiskTier
 		d.MaxSeverity, d.Counts = rep.MaxSeverity.String(), rep.Counts

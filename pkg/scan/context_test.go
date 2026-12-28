@@ -1,6 +1,8 @@
 package scan
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -380,5 +382,23 @@ func TestCampaignLoaderRunInThisContextFails(t *testing.T) {
 	}
 	if !eva || rep.Verdict != model.Fail {
 		t.Errorf("campaign loader: SG-EVA-005 high=%v verdict=%s, want true and fail", eva, rep.Verdict)
+	}
+}
+
+// TestScanContextReturnsNoPartialReport: half a scan must not look like one.
+func TestScanContextReturnsNoPartialReport(t *testing.T) {
+	b, err := skill.LoadBundle("../../testdata/malicious")
+	if err != nil {
+		t.Fatal(err)
+	}
+	packs, err := rules.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s := New(rules.AllRules(packs), policy.Default()).WithContexts(rules.AllContexts(packs))
+	if rep, err := s.ScanContext(ctx, b); rep != nil || !errors.Is(err, context.Canceled) {
+		t.Errorf("got report %v and error %v, want no report and context.Canceled", rep, err)
 	}
 }

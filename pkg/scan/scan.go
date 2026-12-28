@@ -4,6 +4,7 @@
 package scan
 
 import (
+	"context"
 	"sort"
 	"strings"
 
@@ -48,6 +49,17 @@ func (s *Scanner) WithContexts(cs []*rules.ContextRule) *Scanner {
 
 // Scan runs all applicable rules over the bundle.
 func (s *Scanner) Scan(b *skill.Bundle) *Report {
+	rep, _ := s.ScanContext(context.Background(), b) // Background is never done
+	return rep
+}
+
+// ScanContext is Scan, abandoned once ctx is done. It then returns ctx's error
+// and no report: a partial one would read as a verdict on the whole bundle.
+//
+// ctx is checked between rule evaluations. One regex over one large file cannot
+// be interrupted, so the return can lag ctx by seconds; a caller with a hard
+// deadline must not wait for it (see guard.Options.Timeout).
+func (s *Scanner) ScanContext(ctx context.Context, b *skill.Bundle) (*Report, error) {
 	var findings []model.Finding
 
 	// Assemble target texts: manifest front-matter, body, each script, each
@@ -81,7 +93,7 @@ func (s *Scanner) Scan(b *skill.Bundle) *Report {
 	// known before any finding is built. Their spans use the same lineOffset
 	// correction as findings do, or a context match in the body would cap the
 	// wrong line of SKILL.md.
-	caps := s.contextCaps(targets)
+	caps := s.contextCaps(ctx, targets)
 
 	// The paths target is the bundle's file list, one relative path per line,
 	// so a rule can match a file's *name* (issue #318): a bundle shipping a file
@@ -105,6 +117,9 @@ func (s *Scanner) Scan(b *skill.Bundle) *Report {
 			if !r.AppliesTo(t.name, t.lang) {
 				continue
 			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			for _, f := range r.EvaluateText(t.name, t.tx) {
 				if t.name == "paths" {
 					// A hit on line k is about the file named on line k, as a
@@ -127,6 +142,11 @@ func (s *Scanner) Scan(b *skill.Bundle) *Report {
 				findings = append(findings, f)
 			}
 		}
+	}
+
+	// The last evaluation may have outlived ctx.
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	// Capping runs *before* dedup on purpose: dedup keeps one finding per
@@ -165,7 +185,7 @@ func (s *Scanner) Scan(b *skill.Bundle) *Report {
 	rep.RiskTier = tier(rep.RiskScore)
 	rep.Verdict = s.verdict(rep, b)
 	rep.Card = buildCard(b, rep)
-	return rep
+	return rep, nil
 }
 
 // bundlePaths returns every file path in the bundle, sorted, for the paths
@@ -218,12 +238,16 @@ func (c capBy) appliesTo(f *model.Finding) bool {
 }
 
 // contextCaps evaluates every context rule against every target it applies to.
-func (s *Scanner) contextCaps(targets []scanTarget) severityCaps {
+// It stops early once ctx is done; ScanContext then discards the result.
+func (s *Scanner) contextCaps(ctx context.Context, targets []scanTarget) severityCaps {
 	caps := severityCaps{}
 	for _, c := range s.contexts {
 		for _, t := range targets {
 			if !c.AppliesTo(t.name, t.lang) || !c.AppliesToPath(t.file) {
 				continue
+			}
+			if ctx.Err() != nil {
+				return caps
 			}
 			lines, wholeFile := c.Spans(t.name, t.text)
 			if wholeFile {

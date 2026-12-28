@@ -779,7 +779,7 @@ stage_safe_skills(Path("skills-inbox"), Path("skills"), "org.surfaceguard.yaml")
 # then point the agent/SDK at "skills" as its skills directory
 ```
 
-**(b) Harness hook (e.g., Claude Code `PreToolUse`/session-start hook):** shell out to `surfaceguard guard "$SKILL_DIR" --format json`; block on exit code 1/2.
+**(b) Harness hook (e.g., Claude Code `PreToolUse`/session-start hook):** shell out to `surfaceguard guard "$SKILL_DIR" --format json`; block on exit code 1/2. `guard` has its own time limit (15 s by default) and denies when it runs out, so a harness must wait longer than that: a harness that gives up first has no decision to act on (#429).
 
 **(c) Custom loader wrap:** runtimes that own their skill loader call `Guard()` inline (TypeScript shown):
 
