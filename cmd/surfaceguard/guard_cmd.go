@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/SVGreg/surfaceguard/pkg/guard"
 	"github.com/SVGreg/surfaceguard/pkg/policy"
@@ -14,9 +15,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// guardTimeoutEnv sets guard's time limit when --timeout is not given. The Claude
+// Code hook uses it to fit the limit inside its own wait: a binary too old to
+// know the variable ignores it, where an unknown flag would be a usage error,
+// which the hook's default on_error lets through.
+const guardTimeoutEnv = "SURFACEGUARD_GUARD_TIMEOUT"
+
 func guardCmd() *cobra.Command {
 	var policyPath, format, cacheDir, gateMode string
 	var noScan, noColor bool
+	var timeout time.Duration
 
 	cmd := &cobra.Command{
 		Use:   "guard <path>",
@@ -48,6 +56,13 @@ CACHING (--cache-dir): decisions are keyed by the bundle's content hash, the
 policy, the mode, whether scanning was skipped, and the rules and build that
 decided, so one changed byte, one changed setting or an upgrade is a miss. Off unless asked for.
 
+TIME LIMIT (--timeout, default 15s): a skill that cannot be checked in time is
+denied, never waved through, so padding a skill with bulk does not get it past the
+gate. 0 means no limit. The answer is not cached. To admit a large skill you
+trust, run guard once with --timeout 0 and the --policy and --cache-dir your
+gate uses: the full decision is cached and served until a byte changes.
+$SURFACEGUARD_GUARD_TIMEOUT sets the limit when the flag is absent.
+
 EXIT CODES: 0 allow or warn · 1 deny · 3 usage error · 4 internal error.`,
 		Example: `  surfaceguard guard ./my-skill
   surfaceguard guard ./my-skill --format json
@@ -69,7 +84,16 @@ EXIT CODES: 0 allow or warn · 1 deny · 3 usage error · 4 internal error.`,
 				return fail(3, "unknown --mode %q\n  valid modes: load, install", gateMode)
 			}
 
-			opt := guard.Options{Policy: pol, SkipScan: noScan, Mode: guard.Mode(gateMode)}
+			if env := os.Getenv(guardTimeoutEnv); env != "" && !cmd.Flags().Changed("timeout") {
+				if timeout, err = time.ParseDuration(env); err != nil {
+					return fail(3, "cannot use $%s %q\n  expected a duration such as 15s or 2m.", guardTimeoutEnv, env)
+				}
+			}
+			if timeout < 0 {
+				return fail(3, "the time limit cannot be negative (got %s); use 0 for no limit", timeout)
+			}
+
+			opt := guard.Options{Policy: pol, SkipScan: noScan, Mode: guard.Mode(gateMode), Timeout: timeout}
 			if policyPath != "" {
 				opt.PolicyDir = filepath.Dir(policyPath)
 			}
@@ -117,6 +141,7 @@ EXIT CODES: 0 allow or warn · 1 deny · 3 usage error · 4 internal error.`,
 	f.StringVar(&format, "format", "text", "output format: text | json")
 	f.StringVar(&gateMode, "mode", string(guard.ModeLoad), "gate mode: load | install (install is stricter about provenance)")
 	f.StringVar(&cacheDir, "cache-dir", "", "cache decisions in this directory (\"-\" for the user cache dir)")
+	f.DurationVar(&timeout, "timeout", guard.DefaultTimeout, "deny when the check takes longer than this (0 for no limit)")
 	f.BoolVar(&noScan, "no-scan", false, "decide on provenance alone, without scanning")
 	f.BoolVar(&noColor, "no-color", false, "disable ANSI color in output")
 	return cmd
@@ -151,6 +176,11 @@ func printDecision(w io.Writer, d *guard.Decision, noColor bool) {
 	// goes through report.Sanitize, which escapes terminal control characters
 	// without wrapping readable text in quotes.
 	fmt.Fprintf(w, "%s%s%s  %s\n", c(col), d.Outcome, c(reset), d.Reason)
+
+	if d.TimedOut {
+		// Nothing below was established, and "signature: none" would be a claim.
+		return
+	}
 
 	if d.Scanned {
 		fmt.Fprintf(w, "  scan: %s  risk %d/100 (%s)  %s\n",

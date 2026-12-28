@@ -128,3 +128,51 @@ func TestGuardCmdRejectedBundleExitsDeny(t *testing.T) {
 		}
 	}
 }
+
+// TestGuardCmdTimeLimit: running out of time is a deny (exit 1). An exit 3 would
+// reach the load-gate hook as an error, which it allows by default (#429).
+func TestGuardCmdTimeLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name, env string
+		args      []string
+		code      int
+	}{
+		{"flag runs out", "", []string{"--timeout", "1ns"}, 1},
+		{"env runs out", "1ns", nil, 1},
+		{"flag beats env", "1ns", []string{"--timeout", "1m"}, 0},
+		{"zero is no limit", "", []string{"--timeout", "0"}, 0},
+		{"flag beats a bad env", "soon", []string{"--timeout", "1m"}, 0},
+		{"bad env", "soon", nil, 3},
+		{"negative flag", "", []string{"--timeout", "-1s"}, 3},
+		{"negative env", "-1s", nil, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(guardTimeoutEnv, tc.env)
+			cmd := guardCmd()
+			cmd.SilenceErrors, cmd.SilenceUsage = true, true
+			cmd.SetOut(io.Discard)
+			cmd.SetArgs(append([]string{"../../testdata/benign"}, tc.args...))
+			err := cmd.Execute()
+			code := 0
+			var ee exitErr
+			if errors.As(err, &ee) {
+				code = ee.code
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if code != tc.code {
+				t.Errorf("exit %d (%v), want %d", code, err, tc.code)
+			}
+		})
+	}
+}
+
+// TestPrintDecisionTimedOut: nothing was established about the skill, so the text
+// must not say its signature is absent or its scan was skipped.
+func TestPrintDecisionTimedOut(t *testing.T) {
+	var sb strings.Builder
+	printDecision(&sb, &guard.Decision{Outcome: guard.Deny, Reason: "too slow", TimedOut: true}, true)
+	if got := sb.String(); got != "deny  too slow\n" {
+		t.Errorf("got %q", got)
+	}
+}

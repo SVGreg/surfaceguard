@@ -284,8 +284,8 @@ decision cached without `--strict` is not served with it.
 ### M6-08 — Budget on large bundles
 **Goal.** The engine cannot be used to stall the load gate, or be silently skipped by padding.
 **Deliverables.** Deterministic limits counted in bytes and steps, not wall time, so results are reproducible.
-Hitting one is **reported** (which file, which limit), never silent. Independent of the open decision in issue
-#429, but must not make it worse.
+Hitting one is **reported** (which file, which limit), never silent. Separate from `guard`'s wall-clock limit
+(#429), which denies a skill it cannot check in time: a slower engine would deny more honest large skills.
 **Acceptance.** Benchmarks on `testdata/benign`, `clawhub/capability-evolver` and a padded fixture show taint adds
 at most 25% to scan time; the padded fixture is either detected or reports the limit.
 
