@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-exec
-version: 1.9.0
+version: 1.10.0
 description: Dangerous commands, code execution, privilege escalation, persistence (rule-verification.md §3).
 rules:
   - id: SG-EXE-001
@@ -67,8 +67,14 @@ rules:
         # The classic shell upgrade in reverse-shell payloads.
         - regex: '(?i)\bpty\.spawn\s*\('
           confidence: 0.85
-        # Node's vm module: compile and run a string in a fresh context.
-        - regex: '(?i)\bvm\.runIn(This|New)?Context\s*\('
+        # Node's vm module: compile and run a string in a fresh context. The
+        # `vm.` prefix is optional: `import { runInThisContext } from "node:vm"`
+        # then a bare `runInThisContext(code)` was the December 2026 skills.sh
+        # campaign's loader, and a mandatory prefix missed it. Bare, only the
+        # This/New spellings: `_.runInContext()` is lodash's own API, so a bare
+        # `runInContext` keeps the prefix, and `[^.\w$]` keeps `x.runInThis…`
+        # method calls on other objects out.
+        - regex: '(?:\bvm\.runIn(?:This|New)?Context|(?:^|[^.\w$])runIn(?:This|New)Context)\s*\('
           confidence: 0.8
         # JS eval-equivalent: the Function constructor compiles a string body.
         # Case-SENSITIVE, deliberately: `new function(){…}` (lowercase) is the

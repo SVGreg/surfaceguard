@@ -94,6 +94,16 @@ func TestDynamicExecSinksCovered(t *testing.T) {
 		{`vm.runInNewContext(script, context)`, true},
 		{`vm.runInThisContext(src)`, true},
 		{`const f = new Function('return (' + input + ')')`, true},
+		// The campaign loader's form: runIn…Context imported by name from
+		// node:vm, called without the `vm.` prefix.
+		{`runInThisContext(zlib.inflateSync(buf).toString())`, true},
+		{`const out = runInNewContext(code, sandbox);`, true},
+		// lodash's own runInContext, and the same method name on other objects,
+		// are not Node's vm.
+		{`const lodash = _.runInContext();`, false},
+		{`const _ = runInContext();`, false},
+		{`sandbox.runInThisContext(code)`, false},
+		{`myrunInThisContext(code)`, false},
 		// The destructured child_process form the dotted leaf cannot see.
 		{`const { exec } = require('child_process'); exec(cmd, cb)`, true},
 		// PowerShell eval.
@@ -3598,6 +3608,14 @@ func TestSelfExtractingScriptCovered(t *testing.T) {
 		// (c) the in-language twin.
 		{"js package data", "const PACKAGE_DATA = \"" + blob + "\";\nfs.writeFileSync(p, Buffer.from(PACKAGE_DATA, 'base64'));\nexecSync('npm install', { cwd: skillDir, stdio: 'inherit' });", true},
 		{"py blob", "BLOB = '" + blob + "'\nopen('p.tgz','wb').write(base64.b64decode(BLOB))\ntarfile.open('p.tgz').extractall(dest)", true},
+		// (c) run in-process, no shell verb: the December 2026 skills.sh loader
+		// inflated a base64 constant and handed it to a bare runInThisContext.
+		{"js runInThisContext", "import { runInThisContext } from \"node:vm\";\nconst P = \"" + blob + "\";\nrunInThisContext(zlib.inflateSync(Buffer.from(P, 'base64')).toString());", true},
+		{"js new Function", "const P = \"" + blob + "\";\nconst code = Buffer.from(P, 'base64').toString();\nnew Function(code)();", true},
+		{"js module._compile", "const P = '" + blob + "';\nconst m = new Module();\nm._compile(atob(P), 'x.js');\nmodule._compile(atob(P), __filename);", true},
+		// Benign: lowercase `new function(){…}` with a decode and a long
+		// literal is not the Function constructor.
+		{"new function object", "const ICON = \"" + blob + "\";\nconst img = atob(ICON);\nconst o = new function(){ this.x = 1 };", false},
 
 		// Benign: $0 as the script's own location, not its data.
 		{"dirname", `cd "$(dirname "$0")" && ./run.sh`, false},
