@@ -119,7 +119,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: surfaceguard/action@v1          # installs pinned surfaceguard binary
         with: { path: skills/, fail-on: high, format: sarif, output: surfaceguard.sarif }
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         with: { sarif_file: surfaceguard.sarif }
 ```
 

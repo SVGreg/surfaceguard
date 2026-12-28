@@ -68,8 +68,8 @@ Applies to **every** task; `sg-develop` checks it before opening any PR. From ro
 | ID | Task | Status | Deps | PR |
 |---|---|---|---|---|
 | M3-08 | Public demo repo showing findings in the Security tab | owner | M3-06 | |
-| M3-09 | Artifact URIs resolvable from the repo workspace (GitHub alert linking) | in-progress | M3-06 | #481 |
-| M3-10 | Action uploads with `codeql-action/upload-sarif@v4` | todo | — | |
+| M3-09 | Artifact URIs resolvable from the repo workspace (GitHub alert linking) | done | M3-06 | #481 |
+| M3-10 | Action uploads with `codeql-action/upload-sarif@v4` | in-progress | — | |
 
 ### M3-09 — Repo-workspace-relative artifact URIs
 **Why this exists.** Findings carry **bundle**-relative paths (`SKILL.md`, `scripts/setup.sh`), not

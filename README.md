@@ -1278,6 +1278,11 @@ the binary, and everything else keep the name you already know.
 themselves and pass `version: preinstalled`; the action says so rather than
 failing obscurely.
 
+The upload step uses CodeQL Action v4, which runs on Node 24: self-hosted runners need
+version 2.327.1 or newer, and GitHub Enterprise Server needs 3.20 or newer. On an older
+server, set `upload-sarif: "false"` and call `upload-sarif@v3` yourself, as shown at the end
+of this section.
+
 | Input | Default | Description |
 |-------|---------|-------------|
 | `path` | `.` | bundle directory, a single `SKILL.md`, or any folder: every skill below it is scanned into one report and one SARIF run |
@@ -1334,7 +1339,7 @@ To wire it up by hand instead, emit SARIF and call the uploader yourself:
 ```yaml
       - run: surfaceguard scan ./my-skill --format sarif --out surfaceguard.sarif
         continue-on-error: true
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         with: { sarif_file: surfaceguard.sarif }
 ```
 
