@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-supply
-version: 1.6.0
+version: 1.7.0
 description: Supply chain — unpinned/remote dependencies pulled and executed at use time (rule-verification.md §4, AST02).
 rules:
   - id: SG-DEP-007
@@ -631,7 +631,13 @@ rules:
         - all:
             - regex: '(?i)(?:Buffer\.from\s*\([^\n)]{0,80}["'']base64["'']|base64\.b64decode\s*\(|\batob\s*\(|base64\s+(?:-d|-D|--decode))'
               confidence: 0.8
-            - regex: '(?i)(?:execSync|spawnSync|execFileSync|child_process|subprocess\.|os\.system|\beval\s*\(|\bexec\s*\(|\btar\b|extractall|\bunzip\b|npm\s+install|pip\s+install|\bbash\b|\bsh\s)'
+            # The run half includes the in-process forms — a vm `runIn…Context(`,
+            # the Function constructor, `module._compile(` — because the
+            # December 2026 skills.sh loader inflated its blob and ran it with a
+            # bare `runInThisContext(…)`, no shell verb anywhere (#476).
+            # `new Function` is matched case-sensitively: lowercase
+            # `new function(){…}` is an ordinary object literal (SG-EXE-001).
+            - regex: '(?i)(?:execSync|spawnSync|execFileSync|child_process|subprocess\.|os\.system|\beval\s*\(|\bexec\s*\(|\btar\b|extractall|\bunzip\b|npm\s+install|pip\s+install|\bbash\b|\bsh\s|\brunIn(?:This|New)?Context\s*\(|(?-i:\bnew\s+Function)\s*\(|\bmodule\._compile\s*\()'
             - regex: '["''`][A-Za-z0-9+/]{1000,}={0,2}["''`]'
     rationale: >-
       An installer that carries its own payload — a base64 archive appended after a marker line and

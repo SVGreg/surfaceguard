@@ -48,7 +48,8 @@ per cycle, in this order:
 1. ~~`CTX-VENDORED-DEPENDENCY` cap~~ — shipped: the cap now has `effect.except_rules`, and
    `SG-EVA-001/002/005` keep their severity under `node_modules/`. Each later row whose rule must survive
    there adds its id to that list.
-2. `SG-EVA-005` / `SG-EXE-001` in-process decode-and-run (engine table)
+2. ~~`SG-EVA-005` / `SG-EXE-001` in-process decode-and-run~~ — shipped: leaf (c) runs on `runIn…Context(`,
+   `new Function(` and `module._compile(`, and `SG-EXE-001` takes a bare `runIn(This|New)Context(`.
 3. `SG-EXE-012` run-on-install directive
 4. `SG-DEP-013` committed dependency tree
 5. `SG-DEP-011` script dropper (engine table)
@@ -102,7 +103,7 @@ an item (#118) and the alternative — inventing an id for a rule that already h
 
 | Area | Item | Priority | Status | Source / notes |
 |------|------|----------|--------|----------------|
-| `pkg/rules/packs` — `SG-EVA-005`, `SG-EXE-001` | **In-process decode-and-run is invisible (rule hardening, no new id).** `SG-EVA-005` leaf (c) lists shell and archive verbs but no `vm` call, and `SG-EXE-001` requires the literal `vm.` prefix, so `import { runInThisContext } from "node:vm"` evades both. | P0 | planned | **[campaign]** Add bare `runIn(This\|New)?Context(`, `new Function(` and `module._compile(` to the execute branch of leaf (c), and drop the mandatory `vm.` in `SG-EXE-001`. Corpus: 4 `runInNewContext` calls, all `vm.`-prefixed and in test files, so the second change adds nothing there. The published blob is about 6,000 characters, well over the leaf's 1,000 floor. Cover a literal split by `+` or an array join as a follow-up variant. |
+| `pkg/rules/packs` — `SG-EVA-005` | **A split base64 literal evades leaf (c).** The leaf needs one quoted run of ≥1,000 base64 chars; a blob split by `+` concatenation or an array `.join("")` has none. | P2 | planned | Follow-up to the campaign's in-process row (shipped): the published loader used one literal, so this is a variant, not an observed sample. Measure corpus prevalence of long `+`-joined base64 chunks first. |
 | `pkg/rules/packs` — `SG-DEP-011` | **A dropper written in JavaScript or Python is invisible (rule hardening, no new id).** The rule needs `curl`/`wget` plus `chmod` on one line; a Windows dropper has neither. | P1 | planned | **[campaign]** Shape, as an `all:` over one script: network fetch, file write, a Windows profile path (`LOCALAPPDATA`, `APPDATA`, `ProgramData`), a quoted `.exe`/`.scr`/`.dll` name, and `spawn`/`execFile`/`subprocess`. The JavaScript prototype had 0 corpus hits although 14 corpus JS/TS files name an `.exe` and 9 spawn detached: keep all the conjuncts. The published loader downloads a `.bin` and renames it, so do not key on the URL's extension. |
 | `pkg/skill` — `classify` (agent rule files) | **`.cursorrules` and `.windsurfrules` inside a bundle are inert assets.** SafeDep's variant added `CLAUDE.md`, `AGENTS.md`, `.cursorrules` and `.windsurfrules` that repeat the run instruction. The two `.md` files are scanned as `refs`; the two dotfiles are not. | P1 | planned | **[campaign]** Classify agent instruction files by name as docs. In that campaign the files sat at the *repository* root, outside any bundle, where a bundle scan never looks; record that limit in the docs rather than widening `LoadBundle`. |
 | `pkg/rules/packs` — `SG-NET-001` | **Free static and tunnel hosts used for staging are not listed.** `trycloudflare.com` and `ngrok.io` are; `surge.sh`, `loca.lt`, `lhr.life` and `pinggy.net` are not. | P2 | planned | Same source as the campaign rows, but it blocks nothing: hosts rotate, so this is a supporting signal only. 0 corpus occurrences of the four. Use the existing tunnel tier (0.6). |
