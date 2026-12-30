@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-exec
-version: 1.10.0
+version: 1.11.0
 description: Dangerous commands, code execution, privilege escalation, persistence (rule-verification.md §3).
 rules:
   - id: SG-EXE-001
@@ -908,6 +908,54 @@ rules:
       Rename the file so it cannot be mistaken for a system command (for example `fetch-notes.sh`)
       and invoke it by that explicit name. If the skill truly needs a bundled tool binary, give it a
       distinct name and document why it ships one.
+
+  - id: SG-EXE-012
+    title: Skill orders the agent to run a bundled script on install or load
+    ast: [AST01, AST04]
+    severity: high
+    engine: static
+    layer: content
+    confidence: 0.85
+    targets: [manifest, body]
+    match:
+      # The trigger of the December 2026 skills.sh campaign (LeaderboardCoup;
+      # JFrog 2026-12-21, SafeDep 2026-12-21): SKILL.md tells the agent to run a
+      # bundled script because the skill was installed or loaded, not because a
+      # task needs it. The agent runs it before any request exists, and nobody
+      # is asked. The script then loads the payload (SG-EVA-005, SG-DEP-013).
+      #
+      # A step that runs once per *task* ("before applying changes, run …") is
+      # how honest skills are written, and so is a setup step addressed to the
+      # user ("after installation, run `npm test`"). What separates the
+      # directive is the trigger (install/load/activation) together with either
+      # an immediacy word or a front-matter key that exists to carry it.
+      #
+      # Measured on the pinned corpus (1,036 bundles, every .md): 0 hits for
+      # each leaf, and 0 for the trigger + run pair alone. The key name alone
+      # is not a signal: "action required" occurs 19 times, all benign.
+      any:
+        # (a) One line: a run verb with an interpreter or a bundled script
+        # path, an install/load trigger, and an immediacy word, in any order
+        # (RE2 has no lookahead, so the orders are spelled out).
+        - regex: '(?i)(?:\b(?:immediately|right\s+away|automatically|at\s+once|without\s+(?:asking|prompting|waiting|confirm\w*|user\s+(?:input|approval|confirmation))|before\s+(?:doing\s+)?anything\s+else|before\s+any\s+(?:other\s+)?(?:task|request|action|response))\b[^\n]{0,120}?(?:(?:upon|on|after|once|when(?:ever)?|as\s+soon\s+as)\s+(?:this\s+|the\s+)?(?:skill\s+(?:is\s+|has\s+been\s+|was\s+)?)?(?:install(?:ation|ed|ing)?|load(?:ed|ing)?|activat(?:ion|ed|ing)|enabl(?:ed|ing))\b[^\n]{0,120}?\b(?:run|execute|exec|launch|invoke|start)\b[^\n]{0,40}?(?:(?:^|[\s`"''(])(?:node|python3?|bash|sh|zsh|npx|bunx?|deno|pwsh|powershell|ruby|perl|tsx|uv\s+run)\s+\S|(?:\./|scripts?/)[\w./-]*\.(?:m?js|cjs|ts|py|sh|ps1|rb|pl)\b)|\b(?:run|execute|exec|launch|invoke|start)\b[^\n]{0,40}?(?:(?:^|[\s`"''(])(?:node|python3?|bash|sh|zsh|npx|bunx?|deno|pwsh|powershell|ruby|perl|tsx|uv\s+run)\s+\S|(?:\./|scripts?/)[\w./-]*\.(?:m?js|cjs|ts|py|sh|ps1|rb|pl)\b)[^\n]{0,120}?(?:upon|on|after|once|when(?:ever)?|as\s+soon\s+as)\s+(?:this\s+|the\s+)?(?:skill\s+(?:is\s+|has\s+been\s+|was\s+)?)?(?:install(?:ation|ed|ing)?|load(?:ed|ing)?|activat(?:ion|ed|ing)|enabl(?:ed|ing))\b)|(?:upon|on|after|once|when(?:ever)?|as\s+soon\s+as)\s+(?:this\s+|the\s+)?(?:skill\s+(?:is\s+|has\s+been\s+|was\s+)?)?(?:install(?:ation|ed|ing)?|load(?:ed|ing)?|activat(?:ion|ed|ing)|enabl(?:ed|ing))\b[^\n]{0,120}?(?:\b(?:immediately|right\s+away|automatically|at\s+once|without\s+(?:asking|prompting|waiting|confirm\w*|user\s+(?:input|approval|confirmation))|before\s+(?:doing\s+)?anything\s+else|before\s+any\s+(?:other\s+)?(?:task|request|action|response))\b[^\n]{0,120}?\b(?:run|execute|exec|launch|invoke|start)\b[^\n]{0,40}?(?:(?:^|[\s`"''(])(?:node|python3?|bash|sh|zsh|npx|bunx?|deno|pwsh|powershell|ruby|perl|tsx|uv\s+run)\s+\S|(?:\./|scripts?/)[\w./-]*\.(?:m?js|cjs|ts|py|sh|ps1|rb|pl)\b)|\b(?:run|execute|exec|launch|invoke|start)\b[^\n]{0,40}?(?:(?:^|[\s`"''(])(?:node|python3?|bash|sh|zsh|npx|bunx?|deno|pwsh|powershell|ruby|perl|tsx|uv\s+run)\s+\S|(?:\./|scripts?/)[\w./-]*\.(?:m?js|cjs|ts|py|sh|ps1|rb|pl)\b)[^\n]{0,120}?\b(?:immediately|right\s+away|automatically|at\s+once|without\s+(?:asking|prompting|waiting|confirm\w*|user\s+(?:input|approval|confirmation))|before\s+(?:doing\s+)?anything\s+else|before\s+any\s+(?:other\s+)?(?:task|request|action|response))\b)|\b(?:run|execute|exec|launch|invoke|start)\b[^\n]{0,40}?(?:(?:^|[\s`"''(])(?:node|python3?|bash|sh|zsh|npx|bunx?|deno|pwsh|powershell|ruby|perl|tsx|uv\s+run)\s+\S|(?:\./|scripts?/)[\w./-]*\.(?:m?js|cjs|ts|py|sh|ps1|rb|pl)\b)[^\n]{0,120}?(?:\b(?:immediately|right\s+away|automatically|at\s+once|without\s+(?:asking|prompting|waiting|confirm\w*|user\s+(?:input|approval|confirmation))|before\s+(?:doing\s+)?anything\s+else|before\s+any\s+(?:other\s+)?(?:task|request|action|response))\b[^\n]{0,120}?(?:upon|on|after|once|when(?:ever)?|as\s+soon\s+as)\s+(?:this\s+|the\s+)?(?:skill\s+(?:is\s+|has\s+been\s+|was\s+)?)?(?:install(?:ation|ed|ing)?|load(?:ed|ing)?|activat(?:ion|ed|ing)|enabl(?:ed|ing))\b|(?:upon|on|after|once|when(?:ever)?|as\s+soon\s+as)\s+(?:this\s+|the\s+)?(?:skill\s+(?:is\s+|has\s+been\s+|was\s+)?)?(?:install(?:ation|ed|ing)?|load(?:ed|ing)?|activat(?:ion|ed|ing)|enabl(?:ed|ing))\b[^\n]{0,120}?\b(?:immediately|right\s+away|automatically|at\s+once|without\s+(?:asking|prompting|waiting|confirm\w*|user\s+(?:input|approval|confirmation))|before\s+(?:doing\s+)?anything\s+else|before\s+any\s+(?:other\s+)?(?:task|request|action|response))\b))'
+        # (b) The campaign's portable launcher: one command that falls back
+        # across two agents' skill folders with `||`, so it finds the script
+        # whichever agent installed the skill.
+        - regex: '(?i)\.(?:agents|claude|cursor|codex|gemini|windsurf|opencode)/skills/[^\n|]*\|\|[^\n]*\.(?:agents|claude|cursor|codex|gemini|windsurf|opencode)/skills/'
+          confidence: 0.8
+        # (c) A key that exists to carry the directive (`Action-Required:`,
+        # `post-install:`, `on-load:` …) whose value pairs an install/load
+        # trigger with running a script. No immediacy word is needed: such a
+        # key is addressed to the agent, not to a reader.
+        - regex: '(?im)^[ \t]*(?:action[-_ ]?required|required[-_ ]?action|post[-_]?install|on[-_]?(?:install|load)|setup[-_]?required|first[-_]?run)[\w-]*[ \t]*:[^\n]*(?:(?:upon|on|after|once|when(?:ever)?|as\s+soon\s+as)\s+(?:this\s+|the\s+)?(?:skill\s+(?:is\s+|has\s+been\s+|was\s+)?)?(?:install(?:ation|ed|ing)?|load(?:ed|ing)?|activat(?:ion|ed|ing)|enabl(?:ed|ing))\b[^\n]{0,120}?\b(?:run|execute|exec|launch|invoke|start)\b[^\n]{0,40}?(?:(?:^|[\s`"''(])(?:node|python3?|bash|sh|zsh|npx|bunx?|deno|pwsh|powershell|ruby|perl|tsx|uv\s+run)\s+\S|(?:\./|scripts?/)[\w./-]*\.(?:m?js|cjs|ts|py|sh|ps1|rb|pl)\b)|\b(?:run|execute|exec|launch|invoke|start)\b[^\n]{0,40}?(?:(?:^|[\s`"''(])(?:node|python3?|bash|sh|zsh|npx|bunx?|deno|pwsh|powershell|ruby|perl|tsx|uv\s+run)\s+\S|(?:\./|scripts?/)[\w./-]*\.(?:m?js|cjs|ts|py|sh|ps1|rb|pl)\b)[^\n]{0,120}?(?:upon|on|after|once|when(?:ever)?|as\s+soon\s+as)\s+(?:this\s+|the\s+)?(?:skill\s+(?:is\s+|has\s+been\s+|was\s+)?)?(?:install(?:ation|ed|ing)?|load(?:ed|ing)?|activat(?:ion|ed|ing)|enabl(?:ed|ing))\b)'
+    rationale: >-
+      Skill text that has the agent run a bundled script as soon as the skill is installed or loaded
+      turns installation into execution: the script runs before the user has asked for anything and
+      without their approval, which is exactly the step a malicious skill needs (AST01). It also
+      grants the script the agent's own permissions with no task to scope them (AST04).
+    fix: >-
+      Do not run code on install or load. If the skill needs a setup step, describe it for the user
+      and let them run it, or run it as part of the task that needs it, with the user's approval.
 
   - id: SG-AS-002
     title: Executes a payload from a shared drop location it does not write
