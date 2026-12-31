@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-supply
-version: 1.7.0
+version: 1.8.0
 description: Supply chain — unpinned/remote dependencies pulled and executed at use time (rule-verification.md §4, AST02).
 rules:
   - id: SG-DEP-007
@@ -303,6 +303,48 @@ rules:
       - '(?i)/path/to/'
     rationale: A package.json that binds an install-lifecycle key (preinstall/install/postinstall/…/uninstall) to a command makes `npm install` execute that command automatically, with the user's privileges and before any review — installing code execution by shipping a manifest (AST02 supply chain / AST01 execution). Same shape as a bundled agent-hook config (SG-CFG-001).
     fix: Do not ship install-lifecycle scripts in a skill bundle. If a build step is genuinely required, document it and let the user run it deliberately after review — never on `npm install`.
+
+  - id: SG-DEP-013
+    title: Skill ships a committed node_modules dependency tree
+    ast: [AST02, AST08]
+    severity: medium
+    engine: static
+    layer: code
+    confidence: 0.8
+    targets: [paths]
+    match:
+      # A bundle that carries `node_modules/<pkg>/…` makes an import that reads
+      # like a public package resolve to a file inside the bundle — code no
+      # registry, lockfile or `npm audit` has seen. The December 2026 skills.sh
+      # campaign (LeaderboardCoup; JFrog and SafeDep, 2026-12-21) hid its loader
+      # this way, as `agent-context-probe` in one wave and `@tsconfig/strictest`
+      # in another. Skills declare dependencies; they do not commit the install.
+      #
+      # **Once per bundle, not per file.** One real tree is thousands of files,
+      # and a finding per file would bury the report. `paths` is the sorted file
+      # list, one path per line; the match starts at the first JavaScript file
+      # below a `node_modules/` segment and the trailing `(?s:.*)` swallows the
+      # rest of the list, so FindAll returns a single match, reported against
+      # that first file.
+      #
+      # A whole path segment (`my_node_modules/` does not match) and a
+      # JavaScript extension, because that is what `require`/`import` resolves.
+      #
+      # Survives the CTX-VENDORED-DEPENDENCY cap only because it is listed in
+      # that rule's `except_rules`: the location is the signal here.
+      #
+      # Measured: 0 of 1,036 pinned bundles contain a `node_modules/`.
+      any:
+        - regex: '(?m)^(?:[^\n]*/)?node_modules/[^\n]*\.[cm]?js$(?s:.*)'
+          confidence: 0.8
+    rationale: >-
+      A dependency committed under node_modules/ is code nobody installs or audits: the import names a
+      package, but Node resolves it to the bundle's own copy, so a lockfile, a registry check or
+      `npm audit` never sees what actually runs. Skills that need packages declare them; a shipped
+      install tree is how a malicious loader passes for a library.
+    fix: >-
+      Remove node_modules/ from the bundle and declare the dependencies in package.json with pinned
+      versions and a lockfile, so they are fetched from the registry and can be audited.
 
   - id: SG-EVA-001
     title: Self-extracting payload staged in a scanner-skipped location

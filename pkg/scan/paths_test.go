@@ -106,12 +106,13 @@ func TestPathsTargetIsOptIn(t *testing.T) {
 		t.Fatal("targets: [paths] means the file list only")
 	}
 
-	// Only SG-EXE-011 among the built-in rules opts in today, so a bundle of
-	// file names that read like attack text — `id_rsa`, `ignore previous
-	// instructions.txt` — earns no finding from the file list itself.
+	// Only SG-EXE-011 and SG-DEP-013 among the built-in rules opt in today, so
+	// a bundle of file names that read like attack text — `id_rsa`, `ignore
+	// previous instructions.txt` — earns no finding from the file list itself.
 	packs, _ := rules.Builtin()
+	optIn := map[string]bool{"SG-EXE-011": true, "SG-DEP-013": true}
 	for _, r := range rules.AllRules(packs) {
-		if r.AppliesTo("paths", "") && r.ID != "SG-EXE-011" {
+		if r.AppliesTo("paths", "") && !optIn[r.ID] {
 			t.Errorf("%s runs on the paths target; review that before allowing it", r.ID)
 		}
 	}
