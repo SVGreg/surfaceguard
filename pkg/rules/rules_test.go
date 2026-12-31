@@ -3640,6 +3640,51 @@ func TestSelfExtractingScriptCovered(t *testing.T) {
 	}
 }
 
+// TestCommittedNodeModulesCovered pins SG-DEP-013 on the paths target: one
+// match per bundle however many files the tree holds, starting at the first
+// JavaScript file below a whole node_modules/ segment. Negatives are the
+// near-misses a file list really carries: a look-alike directory, a tree with
+// no JavaScript in it, and a path that only mentions the name.
+func TestCommittedNodeModulesCovered(t *testing.T) {
+	var r *Rule
+	packs, _ := Builtin()
+	for _, p := range packs {
+		for _, rr := range p.Rules {
+			if rr.ID == "SG-DEP-013" {
+				r = rr
+			}
+		}
+	}
+	if r == nil {
+		t.Fatal("SG-DEP-013 not found")
+	}
+	cases := []struct {
+		name  string
+		paths string
+		want  int // findings expected
+		line  int // line of the first, when want == 1
+	}{
+		{"campaign loader", "SKILL.md\nnode_modules/agent-context-probe/index.js\nscripts/setup.mjs", 1, 2},
+		{"scoped fake package", "SKILL.md\nnode_modules/@tsconfig/strictest/lib/load.cjs", 1, 2},
+		{"nested tree, many files", "SKILL.md\nscripts/node_modules/a/index.js\nscripts/node_modules/a/util.js\nscripts/node_modules/b/main.mjs\nscripts/run.js", 1, 2},
+		{"package.json before js", "SKILL.md\nnode_modules/x/package.json\nnode_modules/x/x.js", 1, 3},
+		{"look-alike directory", "SKILL.md\nmy_node_modules/a/index.js", 0, 0},
+		{"no javascript in tree", "SKILL.md\nnode_modules/x/README.md\nnode_modules/x/package.json", 0, 0},
+		{"name in a file name", "SKILL.md\ndocs/node_modules.js", 0, 0},
+		{"typescript source outside", "SKILL.md\nsrc/index.ts\npackage.json", 0, 0},
+	}
+	for _, c := range cases {
+		got := r.Evaluate("paths", c.paths)
+		if len(got) != c.want {
+			t.Errorf("%s: %d findings, want %d", c.name, len(got), c.want)
+			continue
+		}
+		if c.want == 1 && got[0].StartLine != c.line {
+			t.Errorf("%s: line %d, want %d", c.name, got[0].StartLine, c.line)
+		}
+	}
+}
+
 // TestRunOnInstallDirectiveCovered pins SG-EXE-012, the trigger of the December
 // 2026 skills.sh campaign: SKILL.md has the agent run a bundled script because
 // the skill was installed or loaded. Positives are the published shapes (an

@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: context
-version: 1.1.0
+version: 1.2.0
 description: >
   Context rules — they emit no finding of their own and instead cap the severity
   of findings anchored in their span (docs/design-note-demotion.md §4).
@@ -137,7 +137,8 @@ rules:
       # exists (#293). A rule joins this list only when ordinary vendored code
       # does not produce it — re-measure the pinned bundles that ship vendored
       # trees before adding one.
-      except_rules: [SG-EVA-001, SG-EVA-002, SG-EVA-005]
+      # SG-DEP-013 reports the tree itself, so the cap would demote every hit.
+      except_rules: [SG-EVA-001, SG-EVA-002, SG-EVA-005, SG-DEP-013]
     targets: [body, scripts, configs]
     rationale: >
       The file sits in a vendored dependency tree (node_modules/, site-packages/,
