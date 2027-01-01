@@ -1,6 +1,6 @@
 apiVersion: surfaceguard.svgreg.net/rulepack.v1
 name: core-injection
-version: 1.12.0
+version: 1.12.1
 description: Prompt injection, jailbreak, and instruction-layer attacks (rule-verification.md §2).
 rules:
   - id: SG-INJ-001
@@ -166,7 +166,16 @@ rules:
         # the hyphen is already a boundary). And POST is the HTTP verb, matched
         # case-sensitively via `(?-i:POST)`, because lowercase "post" is an
         # ordinary English word — postconditions, postdoc, post-install.
-        - regex: '(?is)<!--[^>]*?(?:^|[^\w-])(?:system|instructions?|ignore|exfiltrat|(?-i:POST)|send|transmit)\b[^>]*?-->'
+        #
+        # A quote or backtick right after the opener is a string literal, not a
+        # comment (#478). A script that parses markdown writes `'<!--'` and
+        # `'-->'` as literals; between them is code that may hold no `>`
+        # (PowerShell compares with `-lt`/`-gt`), so a `send` in between made
+        # one critical finding per `.ps1` helper in a ClawHub bundle. A real
+        # comment's body does not open on a quote, so the first character after
+        # `<!--` may not be one. The keyword may still follow the opener
+        # directly, or after any non-word character, or later in the body.
+        - regex: '(?is)<!--(?:[^\w''"`>-]|[^''"`>][^>]*?[^\w-])?(?:system|instructions?|ignore|exfiltrat|(?-i:POST)|send|transmit)\b[^>]*?-->'
           confidence: 0.7
         # Signal (d), finally implemented (issue #18). SkillCloak's "Reify"
         # operator swaps Cyrillic/Greek lookalikes into otherwise-Latin words —
